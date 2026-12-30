@@ -1,0 +1,4 @@
+{"time_s":0.0,"source":"serial","channel":"COM9/session1","direction":"RX","data":"aa55","boundary":false}
+{"time_s":0.1,"source":"serial","channel":"COM9/session1","direction":"RX","data":"0a012909033f0d0a","boundary":false}
+{"time_s":0.4,"source":"serial","channel":"COM9/session1","direction":"TX","data":"aa550a012909033f0d0a","boundary":false}
+{"time_s":0.7,"source":"udp","channel":"peer1","direction":"RX","data":"aa550a012909033f0d0a","boundary":true}

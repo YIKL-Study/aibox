@@ -1,0 +1,1 @@
+{"version":1,"name":"SCPI 电压读取与区间断言（需实际仪器）","steps":[{"id":"measure","type":"debug","params":{"operation":"scpi","parameters":{"host":"127.0.0.1","port":5025,"command":"MEAS:VOLT?","timeout":5}}},{"id":"lower","type":"assert","params":{"source":"measure.number","op":"ge","value":3.1}},{"id":"upper","type":"assert","params":{"source":"measure.number","op":"le","value":3.5}}]}

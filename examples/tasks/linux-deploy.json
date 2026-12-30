@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "name": "Linux 文件部署（先替换目标、指纹、文件和命令）",
+  "steps": [
+    {
+      "id": "deploy",
+      "type": "linux",
+      "params": {
+        "connection": {
+          "host": "192.168.1.100",
+          "port": 22,
+          "username": "root",
+          "host_fingerprint": "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "password_env": "AIBOX_BOARD_PASSWORD",
+          "timeout": 10
+        },
+        "operations": [
+          {
+            "operation": "upload",
+            "parameters": {
+              "local": "build/app",
+              "remote": "/tmp/app",
+              "verify": true,
+              "overwrite": false,
+              "mode": 493
+            }
+          },
+          {
+            "operation": "exec",
+            "parameters": {
+              "command": "/tmp/app --version",
+              "timeout": 10
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "check",
+      "type": "assert",
+      "params": {
+        "source": "deploy.status",
+        "op": "eq",
+        "value": "passed"
+      }
+    }
+  ]
+}

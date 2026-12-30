@@ -1,0 +1,70 @@
+# 忽略 Python 缓存
+__pycache__/
+*.pyc
+*.pyo
+
+# 忽略测试缓存
+.pytest_cache/
+
+# 忽略运行时日志
+logs/
+*.log
+!examples/can/capture.log
+
+# 忽略本地配置文件（含告警规则，可保留模板）
+config.json
+.env
+.env.*
+!.env.example
+.venv/
+*.pem
+*.key
+*.pfx
+*.p12
+*.local.ini
+
+# 忽略固件编译输出（如果有）
+build/
+*.hex
+*.bin
+*.elf
+*.map
+
+# 忽略 IDE 配置
+.vscode/
+.idea/
+
+# 忽略系统文件
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# LVGL 字体转换器依赖由 npm ci 安装
+tools/lvgl/node_modules/
+
+# 最终包由 CI artifact 提供，不提交大二进制
+artifacts/
+dist/
+
+# 忽略二进制文件
+*.exe
+/aibox-*.zip
+/aibox-*.tar.gz
+/*.sha256
+/package-check.json
+/installer-check.json
+/stability-check.json
+/release-output/
+/release-unpacked/
+
+*.egg-info/
+
+# 本地连接配置
+inventory.ini
+
+# 公开仓库只收录当前指南和 aibox Skill
+/.trae/
+/specs/
+/docs/开发记录/
+/docs/BUG修复文档/
+/docs/工具箱版本规划.md

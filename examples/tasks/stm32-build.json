@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "name": "Native host build demo (NOT STM32 firmware)",
+  "timeout_s": 120,
+  "steps": [
+    {"id": "build", "type": "build", "params": {"operation": "run", "parameters": {"backend": "cmake", "project_dir": "../stm32/host-demo", "build_dir": "build", "configure": true, "timeout": 90}}},
+    {"id": "check", "type": "assert", "params": {"source": "build.status", "op": "eq", "value": "passed"}},
+    {"id": "context", "type": "context", "params": {"parameters": {"tail_lines": 20}}}
+  ]
+}

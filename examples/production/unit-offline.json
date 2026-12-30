@@ -1,0 +1,1 @@
+{"version":1,"name":"逐台记录示例（离线）","steps":[{"id":"unit","type":"mark","params":{"text":"@unit.serial"}},{"id":"release","type":"mark","params":{"text":"@release.version"}},{"id":"check","type":"assert","params":{"source":"unit.text","op":"eq","value":"@unit.serial"}}]}

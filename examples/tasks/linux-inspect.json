@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "name": "Linux 系统与日志检查（先替换主机和可信指纹）",
+  "steps": [
+    {
+      "id": "board",
+      "type": "linux",
+      "params": {
+        "connection": {
+          "host": "192.168.1.100",
+          "port": 22,
+          "username": "root",
+          "host_fingerprint": "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "password_env": "AIBOX_BOARD_PASSWORD",
+          "timeout": 10
+        },
+        "operations": [
+          {
+            "operation": "exec",
+            "parameters": {
+              "command": "uname -a",
+              "timeout": 10
+            }
+          },
+          {
+            "operation": "diagnostics",
+            "parameters": {
+              "sample_seconds": 0.2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "check",
+      "type": "assert",
+      "params": {
+        "source": "board.status",
+        "op": "eq",
+        "value": "passed"
+      }
+    }
+  ]
+}

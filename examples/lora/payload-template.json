@@ -1,0 +1,6 @@
+{
+  "fields": [
+    {"name": "temperature_c", "offset": 0, "type": "i16", "endian": "little", "scale": 0.01},
+    {"name": "battery_mv", "offset": 2, "type": "u16", "endian": "little"}
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "LoRa 离线验证（无需设备或密钥）",
+  "steps": [
+    {"id": "air", "type": "lora", "params": {"operation": "airtime", "parameters": {"payload_bytes": 13, "region": "EU868", "data_rate": 5}}},
+    {"id": "air_lower", "type": "assert", "params": {"source": "air.airtime_ms", "op": "ge", "value": 46.33}},
+    {"id": "air_upper", "type": "assert", "params": {"source": "air.airtime_ms", "op": "lt", "value": 46.34}},
+    {"id": "fields", "type": "lora", "params": {"operation": "payload", "data": "29 09 e4 0c", "parameters": {"fields": [{"name": "temperature_c", "offset": 0, "type": "i16", "scale": 0.01}, {"name": "battery_mv", "offset": 2, "type": "u16"}]}}},
+    {"id": "battery", "type": "assert", "params": {"source": "fields.values.battery_mv", "op": "eq", "value": 3300}}
+  ]
+}

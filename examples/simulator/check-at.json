@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "name": "AT 握手与版本检查",
+  "steps": [
+    {
+      "id": "handshake",
+      "type": "serial",
+      "params": {
+        "port": "@device.port", "text": "AT", "ending": "crlf",
+        "expect": "OK", "match": "line", "timeout": 1
+      }
+    },
+    {
+      "id": "version",
+      "type": "serial",
+      "params": {
+        "port": "@device.port", "text": "AT+VER?", "ending": "crlf",
+        "expect": "v1.0", "match": "line", "timeout": 1
+      }
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.20)
+project(aibox_host_demo C)
+# Native PC demonstration, NOT a flashable STM32 firmware.
+add_executable(app main.c)
+set_target_properties(app PROPERTIES SUFFIX ".elf")
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(app PRIVATE -g -O0)
+  if(UNIX AND NOT APPLE)
+    target_compile_options(app PRIVATE -fno-pie)
+    target_link_options(app PRIVATE -no-pie)
+  endif()
+endif()

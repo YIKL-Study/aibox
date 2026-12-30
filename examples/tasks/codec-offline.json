@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "name": "CBOR 编码与校验（完全离线）",
+  "steps": [
+    {"id": "build", "type": "codec", "params": {"format": "cbor", "operation": "encode", "parameters": {"json": {"temperature": 23.45, "enabled": true}}}},
+    {"id": "read", "type": "codec", "params": {"format": "cbor", "operation": "decode", "input_from": "build.hex"}},
+    {"id": "check", "type": "assert", "params": {"source": "read.json.temperature", "op": "eq", "value": 23.45}}
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "name": "Cortex-M4 fault and debug context (no board)",
+  "timeout_s": 30,
+  "steps": [
+    {"id": "fault", "type": "crash", "params": {"operation": "fault", "parameters": {"core": "cortex-m4", "registers": {"cfsr": "0x8200", "hfsr": "0x40000000", "bfar": "0x20010000"}}}},
+    {"id": "check", "type": "assert", "params": {"source": "fault.bfar", "op": "eq", "value": 536936448}},
+    {"id": "context", "type": "context", "params": {"parameters": {"tail_lines": 20}}}
+  ]
+}

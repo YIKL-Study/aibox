@@ -1,0 +1,9 @@
+{
+  "format": "cbor",
+  "version": 1,
+  "items": [{"type": "map", "entries": [
+    {"key": {"type": "text", "value": "temperature"}, "value": {"type": "float", "width": 8, "value": 23.45}},
+    {"key": {"type": "text", "value": "enabled"}, "value": {"type": "bool", "value": true}},
+    {"key": {"type": "uint", "value": 7}, "value": {"type": "bytes", "value": "01 02 ff"}}
+  ]}]
+}

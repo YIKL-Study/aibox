@@ -1,0 +1,14 @@
+{
+  "format": "matter",
+  "version": 1,
+  "items": [
+    {
+      "type": "structure",
+      "items": [
+        {"type": "uint", "tag": {"kind": "context", "number": 0}, "width": 1, "value": 42},
+        {"type": "text", "tag": {"kind": "context", "number": 1}, "value": "LED"},
+        {"type": "array", "tag": {"kind": "context", "number": 2}, "items": [{"type": "bool", "value": true}, {"type": "bool", "value": false}]}
+      ]
+    }
+  ]
+}

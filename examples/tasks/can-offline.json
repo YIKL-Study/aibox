@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "name": "CAN 离线 DBC 解码与断言",
+  "steps": [
+    {"id":"decode","type":"can","params":{"operation":"decode","parameters":{"dbc_path":"../can/vehicle.dbc","frame":{"id":"0x123","data":"7d00fb1234010000"}}}},
+    {"id":"speed","type":"assert","params":{"source":"decode.signals.Speed","op":"eq","value":12.5}},
+    {"id":"pressure","type":"assert","params":{"source":"decode.signals.Pressure","op":"eq","value":2330}},
+    {"id":"temperature","type":"assert","params":{"source":"decode.signals.Temperature","op":"eq","value":-45}}
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "alert_rules": [
+    {"pattern": "Error", "color": "#C0392B"},
+    {"pattern": "Info", "color": "#2980B9"},
+    "HardFault"
+  ],
+  "disk": {
+    "max_file_bytes": 5242880,
+    "max_total_bytes": 104857600,
+    "keep_days": 7
+  }
+}

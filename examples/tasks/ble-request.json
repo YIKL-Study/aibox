@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "name": "BLE 命令与通知检查（先替换设备和 UUID）",
+  "steps": [
+    {
+      "id": "request",
+      "type": "ble",
+      "params": {
+        "device": "REPLACE_WITH_SCANNED_DEVICE_ID",
+        "action": "notify",
+        "characteristic": "REPLACE_WITH_WRITE_CHARACTERISTIC_UUID",
+        "notify_characteristic": "REPLACE_WITH_NOTIFY_CHARACTERISTIC_UUID",
+        "text": "AT\r\n",
+        "response": true,
+        "expect": "OK",
+        "timeout": 10,
+        "seconds": 5
+      }
+    },
+    {"id": "check", "type": "assert", "params": {"source": "request.matched", "op": "eq", "value": true}}
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "通用协议组帧、解码与录制验证",
+  "steps": [
+    {"id":"build","type":"protocol","params":{"operation":"encode","parameters":{"template_path":"../protocol/sensor.json","values":{"temperature":23.45,"enabled":1,"mode":"run"}}}},
+    {"id":"decode","type":"protocol","params":{"operation":"decode","input_from":"build.hex","parameters":{"template_path":"../protocol/sensor.json"}}},
+    {"id":"check","type":"assert","params":{"source":"decode.values.temperature","op":"eq","value":23.45}},
+    {"id":"replay","type":"protocol","params":{"operation":"replay","parameters":{"template_path":"../protocol/sensor.json","path":"../protocol/capture.jsonl"}}},
+    {"id":"frames","type":"assert","params":{"source":"replay.total","op":"eq","value":3}}
+  ]
+}

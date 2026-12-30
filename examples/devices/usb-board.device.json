@@ -1,0 +1,26 @@
+{
+  "format": "aibox-device",
+  "version": 1,
+  "id": "demo_usb_board",
+  "name": "USB 调试板示例",
+  "board": "STM32 示例",
+  "notes": "所有标识和路径均为示例。请在设备档案内读入实际 USB 标识，核实编译设置、探头、固件和启动输出后保存。",
+  "settings": {
+    "baud": 115200,
+    "stm32": {
+      "build": {
+        "backend": "cmake",
+        "project_dir": "./example-source",
+        "build_dir": "build",
+        "configure": true,
+        "configure_args": "[]"
+      }
+    }
+  },
+  "board_config": {
+    "usb": {"vid": "1A86", "pid": "7523", "serial": "EXAMPLE-ONLY"},
+    "firmware": "release/app.bin",
+    "flash": {"backend": "daplink", "probe_id": "EXAMPLE-ONLY", "base": 134217728},
+    "verify": {"boot": "READY", "command": "version", "expect": "v1.0", "timeout": 10, "match": "line", "ending": "crlf"}
+  }
+}

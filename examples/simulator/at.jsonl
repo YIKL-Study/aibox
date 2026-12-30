@@ -1,0 +1,5 @@
+{"time_s":0.000,"source":"serial","channel":"lab/A","direction":"TX","data":"41 54 0D 0A"}
+{"time_s":0.020,"source":"serial","channel":"lab/A","direction":"RX","data":"4F"}
+{"time_s":0.050,"source":"serial","channel":"lab/A","direction":"RX","data":"4B 0D 0A"}
+{"time_s":0.100,"source":"serial","channel":"lab/A","direction":"TX","data":"41 54 2B 56 45 52 3F 0D 0A"}
+{"time_s":0.180,"source":"serial","channel":"lab/A","direction":"RX","data":"76 31 2E 30 0D 0A"}

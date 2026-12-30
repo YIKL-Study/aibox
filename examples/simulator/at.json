@@ -1,0 +1,12 @@
+{
+  "format": "aibox-virtual-serial",
+  "version": 1,
+  "name": "AT 模块 · 版本与故障",
+  "exchanges": [
+    {"tx": "41 54 0D 0A", "rx": [{"at_ms": 20, "data": "4F"}, {"at_ms": 50, "data": "4B 0D 0A"}]},
+    {"tx": "41 54 2B 56 45 52 3F 0D 0A", "rx": [{"at_ms": 80, "data": "76 31 2E 30 0D 0A"}]},
+    {"tx": "41 54 2B 58 0D 0A", "rx": [{"at_ms": 10, "data": "45 52 52 4F 52 0D 0A"}]},
+    {"tx": "41 54 2B 53 4C 45 45 50 0D 0A", "rx": []},
+    {"tx": "41 54 2B 52 53 54 0D 0A", "rx": [], "disconnect_ms": 50}
+  ]
+}

@@ -1,0 +1,29 @@
+name: pyOCD API compatibility
+on:
+  pull_request:
+    paths:
+      - 'aibox/core/flash_job.py'
+      - 'aibox/flash/**'
+      - 'tests/test_pyocd_sessions.py'
+      - '.github/workflows/pyocd-compat.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compatibility:
+    strategy:
+      fail-fast: false
+      matrix:
+        pyocd: ['0.36.0', '0.46.1']
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install SDK and focused test dependencies
+        run: python -m pip install pytest pyserial "pyocd==${{ matrix.pyocd }}"
+      - name: Exercise real Session API with simulated hardware
+        run: python -m pytest -q tests/test_pyocd_sessions.py tests/test_daplink.py tests/test_flash.py

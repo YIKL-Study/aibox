@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "name": "AA55 传感器帧",
+  "header": "aa55",
+  "footer": "0d0a",
+  "length": {"offset": 2, "size": 1, "endian": "little", "adjust": 0},
+  "checksum": {"algorithm": "SUM8", "start": 0},
+  "fields": [
+    {"name": "command", "offset": 3, "type": "u8", "const": 1},
+    {"name": "temperature", "offset": 4, "type": "i16", "scale": 0.01},
+    {"name": "enabled", "offset": 6, "type": "u8", "bit_offset": 0, "bit_length": 1},
+    {"name": "mode", "offset": 6, "type": "u8", "bit_offset": 1, "bit_length": 2, "choices": {"0": "idle", "1": "run", "2": "sleep"}}
+  ]
+}

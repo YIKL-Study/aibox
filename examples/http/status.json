@@ -1,0 +1,6 @@
+{
+  "device": "aibox-http-demo",
+  "temperature_c": 25.3,
+  "led": false,
+  "note": "Static example data; no real board is connected."
+}

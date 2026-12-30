@@ -1,0 +1,23 @@
+{
+  "format": "aibox-device",
+  "version": 1,
+  "id": "linux-board",
+  "name": "Linux 开发板",
+  "board": "替换为实际型号",
+  "notes": "地址和指纹均为占位值，必须独立核对主机身份后修改；认证环境变量属于运行 aibox 的进程。",
+  "settings": {
+    "linux": {
+      "connection": {
+        "host": "192.168.1.100",
+        "port": 22,
+        "username": "root",
+        "host_fingerprint": "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "password_env": "AIBOX_BOARD_PASSWORD",
+        "timeout": 10
+      },
+      "remote_dir": "/tmp",
+      "remote_file": "/tmp/app",
+      "log_path": "/var/log/messages"
+    }
+  }
+}

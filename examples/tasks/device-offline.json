@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "name": "设备档案离线验收",
+  "steps": [
+    {"id":"device","type":"mark","params":{"text":"@device.name"}},
+    {"id":"decode","type":"protocol","params":{"operation":"decode","data":"aa550a012909033f0d0a","parameters":{"template_path":"@device.protocol_template"}}},
+    {"id":"check","type":"assert","params":{"source":"decode.values.temperature","op":"eq","value":23.45}}
+  ]
+}

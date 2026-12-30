@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "name": "无设备任务自检",
+  "timeout_s": 10,
+  "steps": [
+    {"id": "start", "type": "mark", "params": {"text": "开始自检"}},
+    {"id": "settle", "type": "wait", "params": {"seconds": 0.1}},
+    {"id": "check", "type": "assert", "params": {"source": "settle.waited_s", "op": "eq", "value": 0.1}},
+    {"id": "logs", "type": "snapshot", "params": {"seconds": 60, "limit": 20}}
+  ]
+}

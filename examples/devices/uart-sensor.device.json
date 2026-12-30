@@ -1,0 +1,20 @@
+{
+  "format": "aibox-device",
+  "version": 1,
+  "id": "demo_sensor",
+  "name": "传感器示例",
+  "board": "离线示例板卡",
+  "notes": "COM9 是示例，请按实际系统修改。关联任务仅验证离线报文，不访问设备。",
+  "settings": {
+    "port": "COM9",
+    "baud": 115200,
+    "serial_params": {"databits":"8","stopbits":"1","parity":"None"},
+    "ble": {"device":"","characteristic":"","timeout":10},
+    "flash": {"boot_firmware":"","probe_firmware":"","boot_protocol":"ymodem"},
+    "protocol": {"template_path":"../protocol/sensor.json"},
+    "can": {"dbc_path":"../can/vehicle.dbc","signal":"Vehicle.Speed"},
+    "automation": {"task_path":"../tasks/device-offline.json"},
+    "quick_buttons": ["AT", "PING"],
+    "send_history": []
+  }
+}
