@@ -96,7 +96,11 @@ def validate_settings(settings):
         maximum = 3650 if key == 'keep_days' else 102400
         if type(value) is not int or not 0 <= value <= maximum:
             raise ValueError('日志清理参数非法')
-    for value in settings.get('flash', {}).values():
+    for field, value in settings.get('flash', {}).items():
+        if field in ('frequency', 'base') and value != '':
+            from aibox.flash.preflight import validate_options
+            validate_options(**{field: value})
+            continue
         if not isinstance(value, str):
             raise ValueError('烧录配置必须为文本')
     if settings.get('flash', {}).get('boot_protocol', 'ymodem') not in ('ymodem', 'xmodem'):
@@ -165,7 +169,7 @@ def _paths(settings, root, relative):
         return str(path)
 
     flash = settings.get('flash', {})
-    for key in ('boot_firmware', 'probe_firmware'):
+    for key in ('boot_firmware', 'probe_firmware', 'pack'):
         if key in flash:
             flash[key] = convert(flash[key])
     tools = settings.get('firmware_tools', {})

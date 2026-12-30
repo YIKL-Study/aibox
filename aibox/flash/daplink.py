@@ -7,6 +7,7 @@ import os
 from contextlib import ExitStack
 
 from aibox.flash.base import Flasher, register_flasher
+from aibox.flash.preflight import DEFAULT_BASE, check_regions, snapshot, validate_options, verify_image
 
 PROBE_SUPPORT = "支持 DAPLink（CMSIS-DAP）、ST-Link V2/V3、J-Link（需 SEGGER 驱动）和 Picoprobe。"
 DETECT_NOTE = "pyOCD 检测会连接芯片，不主动请求暂停、复位或自动解锁。芯片初始化仍可能影响运行状态。"
@@ -68,6 +69,16 @@ def _list_probes():
         return []
 
 
+def connected_probes():
+    """Return the complete IDs without opening a programming session."""
+    try:
+        from pyocd.probe.aggregator import DebugProbeAggregator
+        return [dict(name=_probe_name(p), probe_id=str(p.unique_id or ''))
+                for p in DebugProbeAggregator.get_all_connected_probes()]
+    except Exception as exc:
+        raise RuntimeError(f'烧录器枚举失败（{str(exc) or type(exc).__name__}）') from exc
+
+
 def reserve_probe(resources, probe_id=None, *, exact_id=True):
     """选中并预留烧录器。检测按完整 ID 匹配，自动化任务沿用 pyOCD 的 ID 筛选方式。"""
     from aibox.core.debug_tools import ResourceLease
@@ -88,7 +99,7 @@ def reserve_probe(resources, probe_id=None, *, exact_id=True):
             raise RuntimeError(f"未找到 ID 为 {probe_id} 的烧录器，请核对设备编号和 USB 连接。")
         raise RuntimeError("未检测到烧录器，请检查 USB 连接、驱动和设备访问权限。")
     if len(probes) > 1:
-        raise RuntimeError("检测到多个烧录器，请只连接一个。检测时可用 --probe-id 指定完整 ID，自动化任务可设置 probe_id。")
+        raise RuntimeError("检测到多个烧录器，请在列表选择或用 --probe-id 指定完整 ID，自动化任务可设置 probe_id。")
     probe = probes[0]
     try:
         resources.enter_context(ResourceLease("debug-probes"))
@@ -138,11 +149,14 @@ def connect_probe(resources, probe, **options):
     return session
 
 
-def _open_session(*, target=None, probe_id=None, pack=None, for_detection=False):
+def _open_session(*, target=None, probe_id=None, pack=None, frequency=None, for_detection=False):
     """校验参数后打开唯一匹配的烧录器，会话关闭时释放设备锁。"""
     from pathlib import Path
 
+    validate_options(target=target, probe_id=probe_id, pack=pack, frequency=frequency)
     options = {}
+    if frequency is not None:
+        options["frequency"] = frequency
     if for_detection:
         # Keep target/pack and clock settings, but do not allow project hooks
         # to change the detection policy before pyOCD connects. None triggers
@@ -151,10 +165,7 @@ def _open_session(*, target=None, probe_id=None, pack=None, for_detection=False)
     if target is not None:
         options["target_override"] = target
     if pack is not None:
-        pack_path = Path(pack).expanduser().resolve()
-        if not pack_path.is_file() or pack_path.suffix.lower() != ".pack":
-            raise ValueError("CMSIS Device Family Pack 文件不存在或扩展名不是 .pack: %s" % pack_path)
-        options["pack"] = str(pack_path)
+        options["pack"] = str(Path(pack).expanduser().resolve())
 
     with ExitStack() as resources:
         probe = reserve_probe(resources, probe_id)
@@ -278,65 +289,63 @@ class DaplinkFlasher(Flasher):
             raise ValueError("固件文件为空: %s" % p.name)
         return size
 
-    def flash(self, firmware_path, progress=None):
-        """烧录固件：校验 → 打开会话 → 擦写 → 进度回调（T6-1，AC-019/AC-022）
+    def check(self, firmware_path, *, base=DEFAULT_BASE, check_target=False, **options):
+        """Offline by default. A requested live check only opens an attach session."""
+        validate_options(base=base, **options)
+        with snapshot(firmware_path, base) as (path, image, sha):
+            info = image.info()
+            result = dict(ok=True, written=False, target_checked=False, sha256=sha,
+                          start=image.start, end=image.end, data_bytes=info['data_bytes'],
+                          segment_count=len(info['segments']), address_source='hex' if path.endswith('.hex') else 'base',
+                          settings=options)
+            if check_target:
+                session = _open_session(for_detection=True, **options)
+                try:
+                    result.update(flash_regions=check_regions(image, session.target),
+                                  probe_id=session.probe.unique_id, probe=_probe_name(session.probe),
+                                  target_checked=True)
+                finally:
+                    session.close()
+            return result
 
-        校验失败（格式错误/超容量）抛 ValueError 且不写入（AC-022）；
-        烧录中硬件异常返回 False。连接失败由 pyOCD 会话报告具体阶段和原因。
-        """
-        self.validate(firmware_path)  # 格式/存在/非空校验（AC-022）
-        suffix = firmware_path.lower().rsplit(".", 1)[-1]
-        # hex 解析提前：格式错误在开销最小处暴露
-        if suffix == "hex":
-            segments = _parse_hex(firmware_path)
-        else:
-            segments = _parse_bin(firmware_path)
-
-        session = _open_session()
-        try:
-            target = session.target
-            if not callable(getattr(target,'flash_program',None)):
-                # pyOCD's public target API exposes flash through FileProgrammer,
-                # not target.flash_erase/flash_program (legacy injected adapters).
-                from pyocd.flash.file_programmer import FileProgrammer
-                if progress:progress(0)
-                FileProgrammer(session,progress=(lambda value:progress(round(value*100))) if progress else None).program(firmware_path,base_address=0x08000000)
-                for addr,data in segments:
-                    for offset in range(0,len(data),65536):
-                        piece=data[offset:offset+65536]
-                        if bytes(target.read_memory_block8(addr+offset,len(piece)))!=piece:raise ValueError('烧录后读回校验失败')
-                if progress:progress(100)
-                return True
-            flash_size = self._flash_size(target)
-            # 超容量拒绝：总数据不超 Flash（AC-022）
-            total = sum(len(d) for _, d in segments)
-            end = max(addr + len(d) for addr, d in segments)
-            if flash_size and end > 0x08000000 + flash_size:
-                raise ValueError(
-                    "固件超出 Flash 容量: 结束地址 0x%08X 超出 0x%08X" % (end, 0x08000000 + flash_size)
-                )
-            last_p = -1  # 跟踪最后上报的进度值，避免重复上报
-            if progress:
-                progress(0)
-                last_p = 0
+    def flash(self, firmware_path, progress=None, *, base=DEFAULT_BASE, **options):
+        """Check the same bytes and memory map that are used for programming."""
+        validate_options(base=base, **options)
+        with snapshot(firmware_path, base) as (path, image, _):
+            session = _open_session(**options)
             try:
-                # 先擦除所有涉及页，再写入；进度按写入字节累加
-                for addr, data in segments:
-                    target.flash_erase(addr, len(data))
-                written = 0
-                for addr, data in segments:
-                    target.flash_program(addr, data)
-                    written += len(data)
-                    if progress and total:
-                        p = int(written * 100 / total)
-                        if p != last_p:
-                            progress(p)
-                            last_p = p
-            except Exception:
-                return False  # 硬件异常 → 失败返回（不抛未捕获异常）
-            # 收尾补 100（循环内已报 100 则不重复）
-            if progress and last_p != 100:
-                progress(100)
-            return True
-        finally:
-            session.close()
+                target = session.target
+                check_regions(image, target)
+                if progress:
+                    progress(0)
+                if callable(getattr(target, 'flash_program', None)):
+                    return self._legacy_write(target, image, progress)
+
+                from pyocd.flash.file_programmer import FileProgrammer
+                callback = (lambda value: progress(min(99, round(value * 100)))) if progress else None
+                FileProgrammer(session, progress=callback).program(path, base_address=base)
+                verify_image(image, target)
+                if progress:
+                    progress(100)
+                return True
+            finally:
+                session.close()
+
+    @staticmethod
+    def _legacy_write(target, image, progress):
+        """Compatibility for existing erase/program adapters."""
+        total = sum(seg.size for seg in image.segments)
+        try:
+            for seg in image.segments:
+                target.flash_erase(seg.address, seg.size)
+            written = last = 0
+            for seg in image.segments:
+                target.flash_program(seg.address, seg.read(seg.address, seg.size))
+                written += seg.size
+                percent = written * 100 // total
+                if progress and percent != last:
+                    progress(percent)
+                    last = percent
+        except Exception:
+            return False
+        return True

@@ -14,6 +14,10 @@ Run the CLI on the machine that owns the USB probe. On Windows, use PowerShell a
 & $cli detect --help
 ```
 
+### Programmer preflight
+
+With 4.2+, use `probes` to enumerate without attaching. Use `flash --firmware FILE --base 0x08004000 --check` for a local file check. Use the actual board address for BIN. HEX has embedded addresses. The JSON range excludes `end`. Confirm the digest and intended partition. For an authorized live check use `--check-target` instead of `--check`, with the verified `--probe-id`, `--target`, optional `--frequency` in Hz and trusted `--pack`. A configured map cannot prove the physical part number or partition layout. Neither check writes. Without either check flag the command writes hardware.
+
 Use the same executable for detection. With a CLI whose help lists `--target`, pass the exact pyOCD target name confirmed for the board. For the tested STM32G030F6 board the pyOCD name is `stm32g030f6px`:
 
 ```powershell

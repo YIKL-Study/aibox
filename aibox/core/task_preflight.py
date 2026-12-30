@@ -20,6 +20,10 @@ def flash_options(p):
         count(p.get('baud', 115200), 1200, 2000000, '波特率')
     count(p.get('base', 0x08000000), 0, 2**32 - 1, 'BIN 基址')
     number(p.get('timeout', 300), 1, 3600, '烧录超时')
+    if 'frequency' in p:
+        if p.get('backend') != 'daplink':
+            raise ValueError('仅 pyOCD 支持 SWD 频率')
+        count(p['frequency'], 1, 100_000_000, 'SWD 频率 (Hz)')
     for field in ('probe_id', 'target'):
         if field in p and not isinstance(p[field], str):
             raise ValueError(field + ' 须为文本')

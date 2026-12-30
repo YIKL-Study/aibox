@@ -1,5 +1,6 @@
 """Exercise real pyOCD Session construction/context entry without attached hardware."""
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -38,7 +39,7 @@ def sdk(monkeypatch, tmp_path):
 
     class Target:
         target_name = "stm32f103c8"
-        memory_map = [SimpleNamespace(is_flash=True, length=65536)]
+        memory_map = [SimpleNamespace(is_flash=True, start=0x08000000, length=128 * 1024)]
 
         def ready(self):
             assert state.probe.session.test_open, "target accessed before session.open()"
@@ -83,7 +84,7 @@ def sdk(monkeypatch, tmp_path):
 
     def program(programmer, path, **kwargs):
         programmer.session.target.ready()
-        state.programs.append((path, kwargs))
+        state.programs.append((Path(path).read_bytes(), kwargs))
         if state.program_error:
             raise RuntimeError("write failed")
 
@@ -129,7 +130,7 @@ def test_worker_uses_selected_probe_and_opens_before_programming(tmp_path, sdk, 
     assert session.options.get("auto_unlock") is False
     assert session.options.get("connect_mode") == "halt"
     assert session.options.get("resume_on_disconnect") is True
-    assert sdk.programs == [(str(sdk.firmware), {"base_address": sdk.base})]
+    assert sdk.programs == [(sdk.data, {"base_address": sdk.base})]
     assert sdk.reads == [(sdk.base, 65536), (sdk.base + 65536, 256)]
     assert_released(sdk)
 
@@ -336,8 +337,20 @@ def test_legacy_flash_entry_opens_before_programming_and_verifies(sdk):
     assert session.options.get("auto_unlock") is False
     assert session.options.get("connect_mode") == "halt"
     assert session.options.get("resume_on_disconnect") is True
-    assert sdk.programs == [(str(sdk.firmware), {"base_address": sdk.base})]
+    assert sdk.programs == [(sdk.data, {"base_address": sdk.base})]
     assert len(sdk.reads) == 2
+    assert_released(sdk)
+
+
+def test_clock_applies_to_detect_and_program_and_blocks_overflow(sdk, tmp_path):
+    flasher = daplink.DaplinkFlasher()
+    flasher.detect(frequency=400000)
+    assert sdk.sessions[-1].options.get('frequency') == 400000
+    assert flasher.flash(str(sdk.firmware), base=sdk.base, frequency=800000)
+    assert sdk.sessions[-1].options.get('frequency') == 800000
+    sdk.board.target.memory_map[0].length = 65536
+    code, result = run_worker(tmp_path, sdk)
+    assert code == 1 and 'Flash' in result['error'] and len(sdk.programs) == 1
     assert_released(sdk)
 
 

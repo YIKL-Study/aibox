@@ -55,7 +55,8 @@ def test_native_probe_worker_public_pyocd_api_and_readback(tmp_path,monkeypatch)
     monkeypatch.setenv('APPDATA',str(tmp_path));wire=tmp_path/'app.bin';wire.write_bytes(b'ABCD');response=tmp_path/'response.json'
     calls=[];probe=SimpleNamespace(unique_id='probe1')
     class Session:
-        target=SimpleNamespace(read_memory_block8=lambda addr,size:b'ABCD'[:size])
+        target=SimpleNamespace(memory_map=[SimpleNamespace(start=0x08000000, length=4, is_flash=True)],
+                               read_memory_block8=lambda addr,size:b'ABCD'[:size])
         def __init__(self,selected,*,auto_open,target_override,auto_unlock):
             assert selected is probe and auto_open is True
             assert auto_unlock is False
@@ -77,7 +78,8 @@ def test_legacy_gui_flasher_uses_public_programmer_for_real_target_api(tmp_path,
     import aibox.flash.daplink as dl
     from pyocd.flash.file_programmer import FileProgrammer
     wire=tmp_path/'app.bin';wire.write_bytes(b'ABCD');calls=[]
-    target=SimpleNamespace(read_memory_block8=lambda addr,size:b'ABCD'[:size])
+    target=SimpleNamespace(memory_map=[SimpleNamespace(start=0x08000000, length=4, is_flash=True)],
+                               read_memory_block8=lambda addr,size:b'ABCD'[:size])
     session=SimpleNamespace(target=target,close=lambda:calls.append('closed'))
     monkeypatch.setattr(dl,'_open_session',lambda:session)
     monkeypatch.setattr(FileProgrammer,'__init__',lambda self,session,**kwargs:None)

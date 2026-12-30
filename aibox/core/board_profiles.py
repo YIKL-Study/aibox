@@ -45,7 +45,12 @@ def validate_board(value):
         result['firmware'] = str(PurePosixPath(path))
     if 'flash' in result:
         flash = result['flash']
-        _keys(flash, ('backend', 'target', 'probe_id', 'base', 'timeout'), 'flash')
+        _keys(flash, ('backend', 'target', 'probe_id', 'frequency', 'base', 'timeout'), 'flash')
+        if 'frequency' in flash:
+            from aibox.core.debug_tools import count
+            if flash.get('backend') != 'daplink':
+                raise ValueError('仅 pyOCD 支持 SWD 频率')
+            count(flash['frequency'], 1, 100_000_000, 'SWD 频率 (Hz)')
         if flash.get('backend') not in ('daplink', 'xmodem', 'ymodem'):
             raise ValueError('烧录方式须为烧录器（daplink）、XMODEM 或 YMODEM')
         for key in ('target', 'probe_id'):

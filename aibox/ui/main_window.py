@@ -567,7 +567,29 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
         p = getattr(self, "_task_params", None) or {}  # 主线程预取的参数（批9）
         return self._get_flasher(
             choice or p.get("choice"), port=p.get("port"), baud=p.get("baud"),
-        ).detect()
+        ).detect(**p.get('options', {}))
+
+    def _check_programmer(self, kind):
+        if self._flash_blocked():
+            return
+        from aibox.flash.daplink import connected_probes, DaplinkFlasher
+        path = self.flash_input.text().strip()
+        self._task_params = {'choice': 'daplink'}
+        if kind == 'scan':
+            self._start_task(kind, lambda done: done(kind, connected_probes(), ''),
+                             '枚举烧录器…', self.btn_probe_scan)
+            return
+        try:
+            options = self.programmer.options()
+            if not path:
+                raise ValueError('请选择固件文件')
+        except ValueError as exc:
+            self.statusBar().showMessage(str(exc))
+            return
+        def check(done):
+            done(kind, DaplinkFlasher().check(path, check_target=kind == 'live', **options), '')
+        self._start_task(kind, check, '连接预检…' if kind == 'live' else '离线检查…',
+                         self.btn_target_check if kind == 'live' else self.btn_flash_check)
 
     def handle_detect(self):
         """检测按钮（批9 后台线程）：任务期间禁用控件，结果经信号回主线程（AC-018/AC-021）"""
@@ -576,8 +598,13 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
         if self._tx_pending or (self._tx_queue is not None and self._tx_queue.pending):
             self.statusBar().showMessage('请等待串口发送完成后再检测/烧录')
             return
-        # 主线程预取全部任务参数（工作线程不读任何控件）
+        try:
+            options = self.programmer.options(detect=True)
+        except ValueError as exc:
+            self.statusBar().showMessage(str(exc))
+            return
         self._task_params = {
+            "options": options,
             "choice": self.combo_flasher.currentData(),
             "port": self.port_box.currentText().strip(),
             "baud": self.baud_box.currentText(),
@@ -594,10 +621,10 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
         button：任务期间禁用的任务按钮；on_done：主线程完成回调（可选）。
         """
         self._flash_busy = True
-        if kind == 'detect':
+        if kind != 'flash':
             self._flash_serial_boot = False
         self._publish_serial_state()
-        detecting = kind == 'detect'
+        detecting = kind != 'flash'
         self.flash_state.show_value('检测中' if detecting else '烧录中', 'accent')
         self.flash_progress.setVisible(not detecting)
         self.flash_progress.setValue(0)
@@ -629,6 +656,9 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
             widget.setEnabled(editable)
         self.combo_flasher.setEnabled(not locked)
         self.combo_boot.setEnabled(not locked)
+        for field in (self.programmer, self.btn_flash_check, self.btn_target_check, self.flash_input,
+                      self.btn_flash_browse, self.btn_flash, self.btn_detect, self.btn_boot_flash):
+            field.setEnabled(not locked)
 
     def _unlock_task_ui(self, button):
         """任务结束解锁：恢复按钮与串口控制"""
@@ -648,6 +678,21 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
 
     def _on_task_done(self, kind, result, err):
         """工作线程任务结果 → 主线程更新 UI（kind: detect/flash）"""
+        if kind in ('scan', 'live', 'offline'):
+            from aibox.ui.probe_settings import format_check
+            self._unlock_task_ui({'scan': self.btn_probe_scan, 'live': self.btn_target_check,
+                                  'offline': self.btn_flash_check}[kind])
+            if err:
+                message = '检查失败 ' + err
+            elif kind == 'scan':
+                self.programmer.show_probes(result)
+                message = '\n'.join(f"{d['name']} · {d['probe_id'] or '编号未知'}" for d in result) or '未检测到烧录器'
+            else:
+                message = format_check(result)
+            self.flash_state.show_value('检查失败' if err else '检查完成', 'error' if err else 'ok')
+            self.flash_log.appendPlainText(message)
+            self.statusBar().showMessage(message.splitlines()[0])
+            return
         if kind == "detect":
             self._unlock_task_ui(self.btn_detect)
             if err:
@@ -700,7 +745,7 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
         """
         p = getattr(self, "_task_params", None) or {}
         return self._get_flasher(p.get("choice"), port=p.get("port"), baud=p.get("baud")).flash(
-            firmware_path, progress=progress_cb)
+            firmware_path, progress=progress_cb, **p.get('options', {}))
 
     def handle_flash(self):
         """烧录按钮（批9 后台线程）：进度经信号回主线程，期间互斥（AC-019/AC-020/AC-021/022）"""
@@ -713,8 +758,13 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
         if not fw:
             self.statusBar().showMessage("请选择固件文件")
             return
-        # 主线程预取全部任务参数（工作线程不读任何控件）
+        try:
+            options = self.programmer.options()
+        except ValueError as exc:
+            self.statusBar().showMessage(str(exc))
+            return
         self._task_params = {
+            "options": options,
             "choice": self.combo_flasher.currentData(),
             "port": self.port_box.currentText().strip(),
             "baud": self.baud_box.currentText(),
@@ -1561,6 +1611,7 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
         flash = cfg.get("flash", {})
         self.boot_fw_input.setText(str(flash.get("boot_firmware", "")))
         self.flash_input.setText(str(flash.get("probe_firmware", "")))
+        self.programmer.restore(flash)
         self.combo_boot.setCurrentText(str(flash.get("boot_protocol", "")))
         probe_index = self.combo_flasher.findData(flash.get("probe_type", ""))
         if probe_index >= 0:
@@ -1698,6 +1749,7 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
             "quick_buttons": self._collect_quick_presets(),
             "send_history": list(self._history),
             "flash": {
+                **self.programmer.settings(),
                 "boot_firmware": self.boot_fw_input.text(),
                 "probe_firmware": self.flash_input.text(),
                 "boot_protocol": self.combo_boot.currentText(),

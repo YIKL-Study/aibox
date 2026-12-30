@@ -59,11 +59,21 @@ def main(argv=None, *, prog='aibox'):
     p_det.add_argument("--target", help="pyOCD 目标全名，例如 stm32g030f6px")
     p_det.add_argument("--probe-id", help="完整的 pyOCD 烧录器 ID")
     p_det.add_argument("--pack", help="本机 CMSIS Device Family Pack 文件路径")
+    p_det.add_argument("--frequency", type=int, help="SWD 频率 (Hz)，留空使用 pyOCD 配置")
+    sub.add_parser("probes", help="列出烧录器和完整 ID，不连接目标芯片")
 
     # flash 子命令：烧录固件（T6-2，AC-019/AC-022/AC-024；批8 串口协议）
     p_flash = sub.add_parser("flash", help="烧录固件到芯片（JSON 输出进度记录）", description=PROBE_SUPPORT)
     p_flash.add_argument("--firmware", required=True, help="固件文件路径（.hex/.bin）")
     p_flash.add_argument("--flasher", default="daplink", help=flasher_help)
+    p_flash.add_argument("--probe-id", help="完整的 pyOCD 烧录器 ID")
+    p_flash.add_argument("--target", help="pyOCD 目标全名")
+    p_flash.add_argument("--pack", help="本机 CMSIS Device Family Pack 文件路径")
+    p_flash.add_argument("--frequency", type=int, help="SWD 频率 (Hz)")
+    p_flash.add_argument("--base", type=lambda text: int(text, 0), help="BIN 基址，默认 0x08000000，HEX 用内置地址")
+    check = p_flash.add_mutually_exclusive_group()
+    check.add_argument("--check", action="store_true", help="仅离线检查文件，不连接设备")
+    check.add_argument("--check-target", action="store_true", help="连接芯片核对 Flash 范围，不烧录")
     p_flash.add_argument("--port", default=None,
                          help="串口烧录器（ymodem/xmodem）的端口，如 COM9")
     p_flash.add_argument("--baud", type=int, default=115200,
@@ -390,6 +400,15 @@ def _serial_command(args):
             print(str(exc), file=sys.stderr)
             return 1
 
+    if args.command == "probes":
+        from aibox.flash.daplink import connected_probes
+        try:
+            print(json.dumps(dict(probes=connected_probes()), ensure_ascii=False))
+            return 0
+        except Exception as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+
     if args.command == "detect":
         # 检测失败 → 错误到 stderr、非 0 退出码（AC-021 CLI 侧）
         from aibox.flash import get_flasher
@@ -400,11 +419,12 @@ def _serial_command(args):
                 fl.configure(port=args.port, baud=args.baud)
             probe_options = {
                 name: value
-                for name, value in (("target", args.target), ("probe_id", args.probe_id), ("pack", args.pack))
+                for name, value in (("target", args.target), ("probe_id", args.probe_id),
+                                    ("pack", args.pack), ("frequency", args.frequency))
                 if value is not None
             }
             if probe_options and fl.name != "daplink":
-                raise ValueError("--target、--probe-id 和 --pack 仅适用于 pyOCD 烧录器检测")
+                raise ValueError("--target、--probe-id、--frequency 和 --pack 仅适用于 pyOCD 烧录器检测")
             info = fl.detect(**probe_options)
         except Exception as exc:
             print(str(exc), file=sys.stderr)
@@ -421,7 +441,15 @@ def _serial_command(args):
             # 串口烧录器：注入端口/波特率（daplink 忽略）
             if hasattr(fl, "configure"):
                 fl.configure(port=args.port, baud=args.baud)
-            ok = fl.flash(args.firmware, progress=progress_log.append)
+            options = {k: getattr(args, k) for k in ('target', 'probe_id', 'pack', 'frequency', 'base')
+                       if getattr(args, k) is not None}
+            if (options or args.check or args.check_target) and fl.name != 'daplink':
+                raise ValueError('烧录器参数及烧录前检查仅适用于 pyOCD')
+            if args.check or args.check_target:
+                print(json.dumps(fl.check(args.firmware, check_target=args.check_target, **options),
+                                 ensure_ascii=False))
+                return 0
+            ok = fl.flash(args.firmware, progress=progress_log.append, **options)
         except Exception as exc:
             print(str(exc), file=sys.stderr)
             return 1

@@ -1,4 +1,19 @@
-# 通过 CLI 使用 aibox 4.1
+# 通过 CLI 使用 aibox 4.2
+
+## 4.2 · 烧录器参数、枚举和预检
+
+在「工具中心 → 固件工具 → 烧录器 / 串口 Boot」点「枚举」，按完整 ID 选择烧录器。留空要求仅连接一个。刷新不会替换已填写的 ID。设置随工程保存。例子中的 ID、芯片名和基址需按实际板卡替换。
+
+```powershell
+aibox-cli probes
+aibox-cli flash --firmware app.bin --base 0x08004000 --check
+aibox-cli detect --probe-id BOARD_ID --target stm32f103c8 --frequency 400000
+aibox-cli flash --firmware app.bin --base 0x08004000 --probe-id BOARD_ID --target stm32f103c8 --frequency 400000 --check-target
+```
+
+「离线检查」解析 BIN 或 Intel HEX，输出 SHA-256、数据量和地址区间，JSON 的 `end` 不含末地址。BIN 默认从 `0x08000000` 开始，HEX 始终按记录中的地址。可用 `--pack` 指定可信的本机设备包。SWD 频率以 Hz 为单位，留空跟随 pyOCD，实际时钟取决于烧录器。
+
+「连接预检」会附加到芯片并核对目标配置中的 Flash 映射。芯片初始化可能影响运行状态。地址映射来自 pyOCD，仍需核对实物型号、Bootloader 分区和固件版本。仅在明确授权写入时才去掉检查选项。实际写入会复核临时副本和地址，完成后读回比较。串口 Boot 不支持以上 pyOCD 参数。设备档案与自动化 flash 步骤支持整数 `frequency`。
 
 ## 3.6 · 协作记录与调试上下文
 
@@ -32,7 +47,7 @@ aibox-cli device inspect --project board.json --id sensor
 
 - `usb` 接受成对 VID/PID、序列号或三者。文本编号按十六进制解析，整数按数值解析，序列号区分大小写。所有已填写条件必须同时匹配。没有唯一序列号的同型设备不能仅靠 VID/PID 区分。
 - `firmware` 为构建目录下单个 BIN / HEX 文件的相对路径。导出档案时保留此相对路径，不复制固件。
-- `flash.backend` 可选 `daplink`（pyOCD 烧录器）、`xmodem` 或 `ymodem`。烧录器可指定 `probe_id` 和 `target`。`base` 为 BIN 基址整数。
+- `flash.backend` 可选 `daplink`（pyOCD 烧录器）、`xmodem` 或 `ymodem`。烧录器可指定 `probe_id`、`target` 和 `frequency`。`base` 为 BIN 基址整数。
 - `verify` 配置启动文本 boot、版本查询 command、期望文本 expect 及等待秒数 timeout（1–60 秒）。查询和期望成对填写。可选 `match` 为 `line`（默认）或 `contains`，`ending` 为 `crlf`（默认）、`lf` 或 `none`。保存档案、扫描或确认端口均不发命令。
 
 ## 3.8 · 任务编排和板卡验证

@@ -384,6 +384,13 @@ class ToolPagesMixin:
         self.btn_detect.clicked.connect(self.handle_detect)
         probe.body.addLayout(row(QLabel('烧录方式'), self.combo_flasher, self.btn_detect))
         probe.body.addWidget(hint(PROBE_SUPPORT))
+        from aibox.ui.probe_settings import ProgrammerFields
+        self.programmer = ProgrammerFields()
+        self.probe_id = self.programmer.probe
+        self.probe_frequency = self.programmer.frequency
+        self.btn_probe_scan = self.programmer.scan
+        self.btn_probe_scan.clicked.connect(lambda: self._check_programmer('scan'))
+        probe.body.addWidget(self.programmer)
         self.flash_input = QLineEdit()
         self.flash_input.setPlaceholderText('固件路径（.hex / .bin）')
         self.btn_flash_browse = QPushButton('选择固件…')
@@ -392,9 +399,14 @@ class ToolPagesMixin:
         probe.body.addLayout(row(self.flash_input, self.btn_flash_browse))
         self.btn_flash = ActionButton('开始烧录', 'commands')
         self.btn_flash.clicked.connect(self.handle_flash)
-        probe.body.addWidget(hint('先检测目标芯片，再确认固件。BIN 基址固定为 0x08000000，其他基址请使用 HEX。'))
+        self.btn_flash_check = QPushButton('离线检查')
+        self.btn_target_check = QPushButton('连接预检')
+        self.btn_target_check.setToolTip(DETECT_NOTE + ' 仅核对目标 Flash 地址范围，不写入。')
+        self.btn_flash_check.clicked.connect(lambda: self._check_programmer('offline'))
+        self.btn_target_check.clicked.connect(lambda: self._check_programmer('live'))
+        probe.body.addWidget(hint('HEX 使用记录地址。烧录前请核对芯片型号和写入范围。'))
         probe.body.addStretch()
-        probe.body.addWidget(self.btn_flash)
+        probe.body.addLayout(row(self.btn_flash_check, self.btn_target_check, self.btn_flash))
 
         boot = Section('串口 Boot 烧录', 'serial', 'tx')
         self.combo_boot = QComboBox()
@@ -412,8 +424,8 @@ class ToolPagesMixin:
         boot.body.addStretch()
         boot.body.addWidget(self.btn_boot_flash)
         choices = row(probe, boot)
-        choices.setStretch(0, 1)
-        choices.setStretch(1, 1)
+        choices.setStretch(0, 3)
+        choices.setStretch(1, 2)
         layout.addLayout(choices)
 
         self.flash_state = Badge('待操作')

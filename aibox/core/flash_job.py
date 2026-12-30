@@ -10,7 +10,11 @@ from aibox.core.debug_tools import number,count
 from aibox.core.firmware import load_image
 
 
-def run_flash(backend,firmware_path,port='',baud=115200,base=0x08000000,probe_id='',target='',timeout=300,cancel=None,startup=None,usb=None):
+def run_flash(backend,firmware_path,port='',baud=115200,base=0x08000000,probe_id='',target='',timeout=300,cancel=None,startup=None,usb=None,frequency=None):
+    from aibox.flash.preflight import validate_options
+    validate_options(base=base, probe_id=probe_id or None, target=target or None, frequency=frequency)
+    if frequency is not None and backend != 'daplink':
+        raise ValueError('仅 pyOCD 支持 SWD 频率')
     if backend not in ('daplink','ymodem','xmodem'):raise ValueError('flash backend=daplink/ymodem/xmodem')
     count(baud,1200,2000000,'波特率');number(timeout,1,3600,'烧录超时');count(base,0,2**32-1,'BIN 基址')
     path=Path(firmware_path).resolve();load_image(path,base,cancel)
@@ -22,7 +26,7 @@ def run_flash(backend,firmware_path,port='',baud=115200,base=0x08000000,probe_id
     if (backend!='daplink' or startup is not None) and serial_port_in_use(port):raise ValueError('烧录串口被其他工具箱实例占用')
     with tempfile.TemporaryDirectory(prefix='aibox-flash-') as directory:
         request=Path(directory)/'request.json';response=Path(directory)/'response.json'
-        request.write_text(json.dumps(dict(backend=backend,firmware_path=str(path),port=port,baud=baud,base=base,probe_id=probe_id,target=target,startup=startup,usb=usb,response=str(response))),encoding='utf-8')
+        request.write_text(json.dumps(dict(backend=backend,firmware_path=str(path),port=port,baud=baud,base=base,probe_id=probe_id,target=target,frequency=frequency,startup=startup,usb=usb,response=str(response))),encoding='utf-8')
         args=[sys.executable,'--aibox-flash-worker',str(request)] if getattr(sys,'frozen',False) else [sys.executable,'-m','aibox.core.flash_job',str(request)]
         if cancel is not None and cancel.is_set():raise ValueError('烧录已取消，未开始')
         process=subprocess.Popen(args,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -99,22 +103,23 @@ def worker(request):
             validate_startup(p)
         if p['backend']=='daplink':
             from aibox.flash.daplink import connect_probe, reserve_probe
+            from aibox.flash.preflight import check_regions, snapshot, validate_options, verify_image
             from pyocd.flash.file_programmer import FileProgrammer
 
             with ExitStack() as resources:
+                frequency = p.get('frequency')
+                validate_options(base=p['base'], frequency=frequency, target=p['target'] or None,
+                                 probe_id=p['probe_id'] or None)
+                path, image, sha = resources.enter_context(snapshot(p['firmware_path'], p['base']))
                 probe = reserve_probe(resources, p['probe_id'] or None, exact_id=False)
                 if startup:
                     connection = resources.enter_context(_monitor(p))
-                session = connect_probe(resources, probe, target_override=p['target'] or None)
-                image = load_image(p['firmware_path'], p['base'])
-                FileProgrammer(session).program(p['firmware_path'], base_address=p['base'])
-                for segment in image.segments:
-                    for offset in range(0, segment.size, 65536):
-                        addr = segment.address + offset
-                        size = min(65536, segment.size - offset)
-                        if bytes(session.target.read_memory_block8(addr, size)) != segment.read(addr, size):
-                            raise ValueError('烧录后读回校验失败')
-                result = dict(ok=True, backend='daplink', probe_id=probe.unique_id, verified=True)
+                options = {'frequency': frequency} if frequency is not None else {}
+                session = connect_probe(resources, probe, target_override=p['target'] or None, **options)
+                check_regions(image, session.target)
+                FileProgrammer(session).program(path, base_address=p['base'])
+                verify_image(image, session.target)
+                result = dict(ok=True, backend='daplink', probe_id=probe.unique_id, verified=True, sha256=sha)
                 if startup:
                     result['startup'] = _startup(connection, startup, session.target)
         else:

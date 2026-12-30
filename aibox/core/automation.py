@@ -39,7 +39,7 @@ PARAMS={
  'linux':{'connection','operations'},
  'diagnose':{'operation','seconds'},
  'monitor':{'seconds','input','silence','boot','faults','ignore_faults','request','reply'},
- 'flash':{'backend','firmware_path','firmware_from','port','baud','base','probe_id','target','timeout','usb','startup'},
+ 'flash':{'backend','firmware_path','firmware_from','port','baud','base','probe_id','target','frequency','timeout','usb','startup'},
  'production':{'manifest','serial','document','report_dir','allow_retest'},
  'assert':{'source','op','value'},'snapshot':{'seconds','grep','direction','limit'},
 }

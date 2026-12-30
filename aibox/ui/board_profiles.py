@@ -23,6 +23,7 @@ class BoardFields(QWidget):
             ('base', 'BIN 基址', '默认 0x08000000'),
             ('probe_id', '烧录器 ID', '填写 pyOCD 识别的烧录器 ID'),
             ('target', '目标芯片', '如 stm32f103c8'),
+            ('frequency', 'SWD 频率', '可选，单位 Hz'),
             ('flash_timeout', '烧录超时', '默认 300 秒'),
             ('boot', '启动标志', '默认匹配完整行，不含行尾'),
             ('command', '版本查询', '单行命令，行尾单独选择'),
@@ -82,7 +83,7 @@ class BoardFields(QWidget):
         for key in ('match', 'ending'):
             if self.fields[key].currentIndex() == 0 and key not in self._explicit_defaults:
                 values[key] = ''
-        for key in ('base', 'flash_timeout', 'timeout'):
+        for key in ('base', 'flash_timeout', 'timeout', 'frequency'):
             if values[key]:
                 try:
                     values[key] = int(values[key], 0 if key == 'base' else 10)
@@ -95,7 +96,7 @@ class BoardFields(QWidget):
         config = subset('firmware')
         for section, keys in (
             ('usb', ('vid', 'pid', 'serial')),
-            ('flash', ('backend', 'probe_id', 'target', 'base', 'flash_timeout')),
+            ('flash', ('backend', 'probe_id', 'target', 'base', 'flash_timeout', 'frequency')),
             ('verify', ('boot', 'command', 'expect', 'timeout', 'match', 'ending')),
         ):
             group = subset(*keys)
