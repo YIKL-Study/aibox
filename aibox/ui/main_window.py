@@ -270,6 +270,7 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
             ("dual_serial", "双串口同屏", "串口", "独立收发或只读共享主串口，两栏使用同一计时起点。", self._build_dual_serial_page),
             ("serial_options", "串口高级选项", "串口", "串口参数、发送校验、定时发送及日志字号。", lambda: self.serial_options_page),
             ("simulator", "虚拟串口设备", "串口", "从录制生成模拟任务，离线试发、分包、超时与断线测试。", self._build_simulator_page),
+            ("panel", "设备控制面板", "串口", "导入 JSON，复用主串口监看数值、仪表和控制设备。", self._build_device_panel),
             ("connections", "共享连接", "AI 工作台", "复用本机 CLI 会话中的 BLE、SSH、GDB 连接。", self._build_connections_page),
             ("settings", "设置", "设置", "告警规则、协议帧解析和日志清理策略。", self._build_settings_page),
         ]
@@ -284,6 +285,11 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
         self.rate_label = DirectionTotals("↓ 0 B/s  ↑ 0 B/s")
         self.rate_label.setProperty("mono", True)
         self.statusBar().addPermanentWidget(self.rate_label)
+
+    def _build_device_panel(self):
+        from aibox.ui.device_panel import DevicePanel
+        self.device_panel = DevicePanel(self)
+        return self.device_panel
 
     def _build_simulator_page(self):
         from aibox.ui.serial_simulator import SerialSimulatorPage
@@ -913,6 +919,7 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
         self._protocol_serial_channel=channel
         self.terminal_page.session_started(sender,channel)
         self.dual_serial_page.main_started()
+        self.device_panel.connect_feed(self._serial_feed)
         self._reader = SerialReader(
             port_obj, on_data=lambda data: self._on_serial_data(sender,channel,data),
             on_disconnect=lambda: self._on_disconnect(sender), writer=self._writer,
@@ -1128,6 +1135,7 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
         else:
             self.reconnect.cancel(quitting=self._bridge_shutdown)
         self.fault_panel.stop()
+        self.device_panel.disconnect_feed()
         self._stop_forward()  # 批14：退出时停止网络转发
         self._stop_assist()   # 批15：退出时断开网络助手
         self._timer.stop();self._timer_active=False;self.btn_timer_send.setText('开始定时')
@@ -1607,6 +1615,11 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
         self.production_page.restore_settings(cfg.get('production', {}))
         self.terminal_page.restore_settings(cfg.get('terminal', {}))
         self.dual_serial_page.restore_settings(cfg.get('dual_serial', {}))
+        try:
+            self.device_panel.restore(cfg.get('device_panel', {}))
+        except ValueError as exc:
+            self.device_panel.restore({})
+            self.device_panel.status.setText('面板配置无效 ' + str(exc))
         self.simulator_page.clear_scene()
         self.stm32_page.restore_settings(cfg.get('stm32', {}))
         self.linux_page.restore_settings(cfg.get('linux', {}))
@@ -1746,6 +1759,7 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
             "production": self.production_page.settings(),
             "terminal": self.terminal_page.settings(),
             "dual_serial": self.dual_serial_page.settings(),
+            "device_panel": self.device_panel.settings(),
             "stm32": self.stm32_page.settings(),
             "linux": self.linux_page.settings(),
             "automation": self.automation_page.settings(),
@@ -1946,6 +1960,8 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
     def _on_tx_done(self, sender, metadata, n, error):
         if self._sender is not sender:return
         if metadata['source']!='bridge':self._tx_pending=max(0,self._tx_pending-1)
+        if metadata['source'] == 'panel':
+            self.device_panel.sent(metadata['key'], n, error)
         if error:
             if self.reconnect.state == 'armed':
                 self._handle_disconnected()

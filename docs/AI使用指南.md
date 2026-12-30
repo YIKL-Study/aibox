@@ -1,4 +1,16 @@
-# 通过 CLI 使用 aibox 4.3
+# 通过 CLI 使用 aibox 4.4
+
+## 4.4 · 自定义设备面板
+
+面板配置示例见 [motor.json](../examples/panels/motor.json)。载入或编辑文件无需连接硬件。
+
+```powershell
+aibox-cli panel validate --input examples/panels/motor.json
+aibox-cli panel decode --input examples/panels/motor.json --line 'rpm=1250 V=12.03 current=0.85 temp=38.5 running=1'
+aibox-cli panel preview --input examples/panels/motor.json --id speed --value 1500
+```
+
+先查看预览返回的 HEX 字节并核对设备协议。需要实际操作且用户已明确同意时，用 `where` 和 `ctrl status` 确认 GUI 主串口，才可改用 `panel send` 并补齐 `--pid PID --port COM3 --confirm`。命令只通过该 GUI 的现有主串口发送。CLI 的单次确认与面板的「启用控制」开关独立。发送成功只代表驱动接受数据，需另外核对设备回复。
 
 ## 4.3 · 曲线测量与故障抓取
 

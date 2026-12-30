@@ -1,16 +1,16 @@
 # aibox
 
-> YYYLLL嵌入式 · V4.3.0 · Python + PySide6 · Windows / Linux
+> YYYLLL嵌入式 · V4.4.0 · Python + PySide6 · Windows / Linux
 
 aibox 汇集串口、蓝牙、网络、固件烧录、协议分析、开发板终端和工程计算。通过图形界面手动操作，或让有本机命令执行权限的 AI 使用 `aibox-cli`。无需模型 API。
 
 ## 安装与启动
 
-首次使用可以按[源码运行步骤](#从源码运行与开发)启动。预编译包发布后可在 [Releases](https://github.com/YIKL-Study/aibox/releases) 下载并核对校验文件。下列文件名以 4.3.0 为例。
+首次使用可以按[源码运行步骤](#从源码运行与开发)启动。预编译包发布后可在 [Releases](https://github.com/YIKL-Study/aibox/releases) 下载并核对校验文件。下列文件名以 4.4.0 为例。
 
-- **Windows 离线安装版**。运行 `aibox-Setup-4.3.0-Windows-x64.exe`，默认安装到 `%LOCALAPPDATA%\Programs\aibox`，可选桌面快捷方式和用户 PATH。安装包内置运行依赖、当前使用指南、示例和 4.3.0 aibox Skill，无需下载服务器。安装后在新终端运行 `aibox-cli --version`。
-- **Windows 便携版**。完整解压 `aibox-4.3.0-Windows.zip`，双击 `aibox.exe`，或在解压目录执行 `.\aibox-cli.exe --help`。
-- **Linux 便携版**。解压 `aibox-4.3.0-Linux.tar.gz`，进入 aibox 目录运行 `./aibox` 或 `./aibox-cli --help`。GUI 需要图形环境及 Qt 系统库。
+- **Windows 离线安装版**。运行 `aibox-Setup-4.4.0-Windows-x64.exe`，默认安装到 `%LOCALAPPDATA%\Programs\aibox`，可选桌面快捷方式和用户 PATH。安装包内置运行依赖、当前使用指南、示例和 4.4.0 aibox Skill，无需下载服务器。安装后在新终端运行 `aibox-cli --version`。
+- **Windows 便携版**。完整解压 `aibox-4.4.0-Windows.zip`，双击 `aibox.exe`，或在解压目录执行 `.\aibox-cli.exe --help`。
+- **Linux 便携版**。解压 `aibox-4.4.0-Linux.tar.gz`，进入 aibox 目录运行 `./aibox` 或 `./aibox-cli --help`。GUI 需要图形环境及 Qt 系统库。
 
 安装版全局配置在 `%APPDATA%\aibox\config.json`，默认日志在 `%LOCALAPPDATA%\aibox\logs`。便携版与源码版沿用工作目录的 `config.json` 和 `logs`。工程的独立日志路径及显式 `--log-dir` 仍有效。换用安装版时请保留原便携目录，按需用工程菜单导入配置。覆盖安装或卸载前先关闭窗口，用 `aibox-cli session list` 查看会话并用 `session stop ID` 结束自己的会话。卸载保留用户配置和日志。
 
@@ -32,6 +32,10 @@ aibox-cli session guide task
 一般操作直接使用原命令。持续 BLE 通知、SSH 终端、GDB 调试、指定 GUI 进程和后台任务通过 `session start` 创建会话，再用 `session call ID 操作名` 调用。参数支持 `--args`、`--file` 和 `--stdin`。每个会话由本机独立进程持有，结束时运行 `session stop ID`。无需单独启动网络服务。示例与回包断言见 [AI 使用指南](docs/AI使用指南.md)。
 
 ## 常用入口
+
+### 4.4.0 · 自定义设备面板
+
+打开「串口 → 设备面板」试用[电机示例](examples/panels/motor.json)。可直接用表单添加仪表、曲线、指示灯、数值显示、滑块、数值输入框和按钮，也可导入 AI 生成的 JSON。默认只读，只有启用控制并点击发送才会写入主串口。
 
 ### 4.3.0 · 曲线测量与故障抓取
 
@@ -150,8 +154,8 @@ Windows / Linux 分别原生构建，输出目录 `dist/aibox/`，其中包含 G
 ```powershell
 python -m tools.check_bundle dist/aibox --output package-check.json
 python -m tools.package_bundle dist/aibox --output artifacts
-python -m tools.build_installer artifacts/aibox-4.3.0-Windows.zip --output artifacts
-python -m tools.check_installer artifacts/aibox-Setup-4.3.0-Windows-x64.exe --output artifacts/installer-check.json
+python -m tools.build_installer artifacts/aibox-4.4.0-Windows.zip --output artifacts
+python -m tools.check_installer artifacts/aibox-Setup-4.4.0-Windows-x64.exe --output artifacts/installer-check.json
 ```
 
 最后一条命令在临时目录验证安装、覆盖安装、成品运行、卸载和数据保留，跳过快捷方式、注册表登记与 PATH 写入。构建工具与编译环境不随安装包分发。

@@ -182,6 +182,8 @@ def main(argv=None, *, prog='aibox'):
     register_diagnostics(sub)
     from aibox.cli import acquisition
     acquisition.register_parser(sub)
+    from aibox.cli import device_panel
+    device_panel.register_parser(sub)
     from aibox.cli.device_profiles import register_parser as register_devices, run as run_devices
     register_devices(sub)
     from aibox.cli.stm32_tools import register_parser as register_stm32, run as run_stm32
@@ -197,7 +199,7 @@ def main(argv=None, *, prog='aibox'):
         'simulate': serial_simulator.run,
         'activity': activity.run, 'session': session.run, 'linux': run_linux,
         **dict.fromkeys(('build', 'crash', 'context', 'net', 'gdb'), run_stm32),
-        'device': run_devices, 'diagnose': run_diagnostics, 'plot': acquisition.run, 'capture': acquisition.run, 'production': run_production,
+        'device': run_devices, 'diagnose': run_diagnostics, 'panel': device_panel.run, 'plot': acquisition.run, 'capture': acquisition.run, 'production': run_production,
         'debug': run_debug, 'codec': run_codec, 'protocol': run_protocol, 'can': run_can,
         'lora': run_lora, 'ble': run_ble, 'data': run_data_tools, 'firmware': run_firmware,
         'calc': run_calculators, 'project': run_projects, 'modbus': run_modbus, 'esp': run_esp,

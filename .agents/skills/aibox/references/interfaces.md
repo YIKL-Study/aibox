@@ -172,3 +172,18 @@ Read [stm32.md](stm32.md) for build_tool, crash_tool, debug_snapshot, network_di
 
 
 V3.3 Linux SSH/SFTP/PTY, remote commands/logs/diagnostics and deployment tasks: read [linux.md](linux.md), then `aibox-cli session guide linux`. Discover ssh_* / linux_tool before use; verify host identity independently.
+
+## Device panels
+
+In 4.4+ the GUI supports form and JSON editing in 串口 → 设备面板. Start from the bundled examples/panels/motor.json or the following schema.
+
+```json
+{"version":1,"title":"Fan","widgets":[
+  {"id":"rpm","type":"gauge","label":"Speed","field":"rpm","unit":"RPM","min":0,"max":6000},
+  {"id":"set","type":"slider","label":"Set RPM","min":0,"max":6000,"text":"SPEED {value}","ending":"crlf"}
+]}
+```
+
+Use 1–48 widgets with unique IDs. Incoming lines are flat JSON objects or key=value pairs separated by spaces, commas or semicolons. Bind `field` for value, gauge, plot or indicator (optional numeric `on`, default 1). The gauge, number and slider require min and max. Number accepts decimals from 0 to 6. Number and slider use one literal `{value}` and an optional default. Button uses fixed text or hex. Text may specify ending none, cr, lf or crlf. No scripts, automatic sends or format expressions.
+
+Check the bytes with `panel preview --input FILE --id ID`, adding `--value NUMBER` only for a slider or number. After explicit user approval of a particular device command verify the GUI PID and main port. `panel send` requires the same preview arguments plus `--pid PID --port PORT --confirm`. Never assume that the GUI's separate manual Enable checkbox authorizes a CLI write. Check actual replies to confirm device state.

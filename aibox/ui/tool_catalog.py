@@ -17,6 +17,7 @@ ROUTES = [
     Route('serial','serial','数据收发','serial',keywords='UART COM tty HEX 发送 接收 筛选 过滤 屏蔽 串口占用 自动重连'),
     Route('dual_serial','dual_serial','双串口同屏','serial',keywords='UART COM tty 并排 同屏 双路 共享 只读 监听'),
     Route('plot','plot','数据曲线','serial',keywords='波形 数值 绘图 游标 触发 抓取 故障 HardFault 心跳 CSV'),
+    Route('panel','panel','设备面板','serial',keywords='自定义 设备控制面板 上位机 电机 滑块 仪表 JSON'),
     Route('forward','forward','网络透传','serial',keywords='串口 TCP UDP 虚拟机 AI 双向转发'),
     Route('serial_options','serial_options','高级选项','serial',keywords='数据位 停止位 校验 定时 快捷 历史 字号 DTR RTS'),
     Route('simulator','simulator','虚拟设备','serial',keywords='虚拟串口 模拟器 UART simulator 离线 录制 回包 延迟 分包 超时 断线'),

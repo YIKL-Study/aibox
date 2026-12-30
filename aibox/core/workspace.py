@@ -8,7 +8,7 @@ from pathlib import Path
 
 FORMAT = 'aibox-project'
 VERSION = 1
-PROJECT_KEYS = {'port', 'baud', 'serial_params', 'alert_rules', 'clean', 'quick_buttons', 'send_history', 'flash', 'firmware_tools', 'modbus', 'esp', 'network_tools', 'resources', 'automation', 'ble', 'lora', 'can', 'protocol', 'codec', 'debug', 'production', 'terminal', 'dual_serial', 'stm32', 'linux'}
+PROJECT_KEYS = {'port', 'baud', 'serial_params', 'alert_rules', 'clean', 'quick_buttons', 'send_history', 'flash', 'firmware_tools', 'modbus', 'esp', 'network_tools', 'resources', 'automation', 'ble', 'lora', 'can', 'protocol', 'codec', 'debug', 'production', 'terminal', 'dual_serial', 'device_panel', 'stm32', 'linux'}
 PROJECT_UI = {'crlf', 'checksum', 'send_mode', 'at_mode', 'alert_popup', 'popup_debounce', 'popup_trigger',
               'forward_mode', 'forward_addr', 'assist_mode', 'assist_addr', 'assist_hex', 'plot_pattern',
               'frame_enable', 'frame_header', 'frame_len_off', 'frame_len_size', 'frame_crc', 'frame_fields',
@@ -37,7 +37,7 @@ def project_values(settings):
 def merge_settings(original, updates):
     result = copy.deepcopy(original)
     for key, value in updates.items():
-        if isinstance(value, dict) and isinstance(result.get(key), dict):
+        if key != 'device_panel' and isinstance(value, dict) and isinstance(result.get(key), dict):
             result[key] = merge_settings(result[key], value)
         else:
             result[key] = copy.deepcopy(value)
@@ -47,7 +47,7 @@ def merge_settings(original, updates):
 def validate_settings(settings):
     if not isinstance(settings, dict):
         raise ValueError('工程 settings 必须为对象')
-    for key in ('serial_params', 'ui', 'clean', 'flash', 'firmware_tools', 'modbus', 'esp', 'network_tools', 'resources', 'automation', 'ble', 'lora', 'can', 'protocol', 'codec', 'debug', 'production', 'terminal', 'dual_serial', 'stm32', 'linux'):
+    for key in ('serial_params', 'ui', 'clean', 'flash', 'firmware_tools', 'modbus', 'esp', 'network_tools', 'resources', 'automation', 'ble', 'lora', 'can', 'protocol', 'codec', 'debug', 'production', 'terminal', 'dual_serial', 'device_panel', 'stm32', 'linux'):
         if key in settings and not isinstance(settings[key], dict):
             raise ValueError('%s 必须为对象' % key)
     for key in ('quick_buttons', 'send_history'):
@@ -96,6 +96,9 @@ def validate_settings(settings):
         maximum = 3650 if key == 'keep_days' else 102400
         if type(value) is not int or not 0 <= value <= maximum:
             raise ValueError('日志清理参数非法')
+    if 'device_panel' in settings and settings['device_panel'] != {}:
+        from aibox.core.device_panel import Panel
+        Panel(settings['device_panel'])
     for field, value in settings.get('flash', {}).items():
         if field in ('frequency', 'base') and value != '':
             from aibox.flash.preflight import validate_options

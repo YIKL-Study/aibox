@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "title": "电机调试面板",
+  "widgets": [
+    {"id": "dial", "type": "gauge", "field": "rpm", "label": "实际转速", "unit": "RPM", "min": 0, "max": 6000},
+    {"id": "volts", "type": "value", "field": "V", "label": "工作电压", "unit": "V"},
+    {"id": "amps", "type": "value", "field": "current", "label": "工作电流", "unit": "A"},
+    {"id": "temp", "type": "value", "field": "temp", "label": "电机温度", "unit": "°C"},
+    {"id": "state", "type": "indicator", "field": "running", "label": "电机运行", "on": 1},
+    {"id": "speed", "type": "slider", "label": "目标转速", "min": 0, "max": 6000, "default": 1500, "unit": "RPM", "text": "SPEED {value}", "ending": "crlf"},
+    {"id": "limit", "type": "number", "label": "电流上限", "min": 0, "max": 5, "decimals": 2, "default": 1.25, "unit": "A", "text": "LIMIT {value}", "ending": "crlf"},
+    {"id": "start", "type": "button", "label": "启动", "text": "START", "ending": "crlf"},
+    {"id": "stop", "type": "button", "label": "停止", "text": "STOP", "ending": "crlf"},
+    {"id": "read", "type": "button", "label": "读取参数", "hex": "AA 01 55"},
+    {"id": "history", "type": "plot", "field": "rpm", "label": "转速趋势", "unit": "RPM"}
+  ]
+}

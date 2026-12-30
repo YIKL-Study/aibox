@@ -20,7 +20,7 @@ _SECTION_GLYPHS = {
     'settings': 'settings', 'project': 'folder',
 }
 _TOOL_GLYPHS = {
-    'terminal': 'terminal', 'linux': 'terminal', 'connections': 'network', 'plot': 'activity',
+    'terminal': 'terminal', 'linux': 'terminal', 'connections': 'network', 'plot': 'activity', 'panel': 'settings',
     'flash': 'commands', 'esp': 'commands', 'firmware': 'file',
     'forward': 'network', 'iot': 'network', 'devices': 'chip', 'stm32': 'chip',
     'reports': 'file', 'serial_options': 'settings', 'dual_serial': 'serial',
@@ -42,7 +42,7 @@ _SHORTCUT_HINTS = {
     'serial': '串口 · 文本与 HEX', 'forward': 'TCP / UDP 双向转发',
     'stm32': '编译、烧录与调试', 'linux': 'SSH 终端与文件传输',
     'flash': '固件下载与验证', 'automation': '任务编排与回归测试',
-    'simulator': '离线试发与故障模拟', 'plot': '实时多通道波形',
+    'simulator': '离线试发与故障模拟', 'plot': '实时多通道波形', 'panel': '自定义设备控制面板',
 }
 
 
