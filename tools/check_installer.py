@@ -39,7 +39,8 @@ def check(installer, output):
         raise ValueError('Installer checksum mismatch')
     flags = ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-']
     with tempfile.TemporaryDirectory(prefix='aibox-install-') as directory:
-        root = Path(directory)
+        # Windows TEMP can contain an 8.3 alias. Match setup_record's resolved executable path.
+        root = Path(directory).resolve(strict=True)
         app = root / '测试安装 folder'
         env = dict(os.environ, APPDATA=str(root / 'profile'), LOCALAPPDATA=str(root / 'local'))
         env['PATH'] = str(Path(os.environ['SystemRoot']) / 'System32')
@@ -55,8 +56,8 @@ def check(installer, output):
             setup(app)
             # Check before running either program. No PATH entry or first GUI launch required.
             record = json.loads((root / 'profile/aibox/install.json').read_text(encoding='utf-8'))
-            assert Path(record['exe_path']) == app / 'aibox.exe'
-            assert Path(record['cli_path']) == app / 'aibox-cli.exe'
+            assert Path(record['exe_path']) == app / 'aibox.exe', (record['exe_path'], app)
+            assert Path(record['cli_path']) == app / 'aibox-cli.exe', (record['cli_path'], app)
             assert Path(record['last_log_dir']) == root / 'local/aibox/logs'
             assert (app / 'installed.flag').read_text().strip() == __version__
             assert (app / '.agents/skills/aibox/SKILL.md').is_file()
