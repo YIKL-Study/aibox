@@ -1,4 +1,35 @@
-# 通过 CLI 使用 aibox 4.6
+# 通过 CLI 使用 aibox 4.7
+
+## 4.7 · USB HID 调试
+
+打开「工具中心 → 设备与协议 → USB HID」。可在 VID、PID 两栏填十六进制值，也可全部留空。点「枚举接口」，再点击要操作的具体行。程序只在执行操作时打开设备，结束后释放。系统键鼠和认证接口会从调试列表中排除。后端不能确定总线时，CLI 的 bus 显示 unknown，请按设备说明书核对接口。
+
+Report ID 单独填写，无编号填 0。HEX 只填数据区，长度不含 ID。发送长度必须与数据一致，只有明确启用补零才会补齐。超长会报错。读取长度是数据区上限，输入报告无编号时保留数据开头的 00。接收份数是 1 到 128 的整数，接收超时是本次接收的总时限。发送并接收可以为应答单独指定 ID 和长度上限。
+
+先运行这些命令练习离线预览，检查示例任务并枚举本机接口。
+
+```sh
+aibox-cli hid preview --hex "A1 02" --report-id 2 --length 4 --pad
+aibox-cli task run examples/tasks/hid-reports.json
+aibox-cli hid list
+aibox-cli hid list --vid 1234 --pid ABCD
+```
+
+第一条预览结果的 `wire_hex` 为 `02 A1 02 00 00`。枚举只读取接口信息。以下命令会访问设备，请将 DEVICE 替换为当前列表中的完整接口编号，按描述符核对每种报告格式。写入和设置 Feature 可能改变设备状态，确认指令安全后再执行。
+
+```sh
+aibox-cli hid read --device DEVICE --report-id 1 --length 64 --timeout-ms 2000
+aibox-cli hid get-feature --device DEVICE --report-id 3 --length 16
+aibox-cli hid write --device DEVICE --report-id 2 --length 2 --hex "A1 02"
+aibox-cli hid exchange --device DEVICE --report-id 2 --length 2 --hex "A1 02" --input-id 1 --input-length 64
+aibox-cli hid set-feature --device DEVICE --report-id 3 --length 2 --hex "01 02"
+```
+
+也可以通过 `--vid` 和 `--pid` 选择，匹配多台时加 `--serial`、`--interface` 或使用 `--device`。设备拔插或换板后重新枚举。没有唯一序列号的同型号设备可能复用接口编号，现场确认实物。写入完成只表示驱动接受数据，仍应检查应答。驱动进程另有启动与清理时间，超时、取消或短写不自动重发。
+
+自动化步骤类型为 `hid`，参数用下划线，例如 `report_id`、`input_length` 和 `timeout_ms`。先预检[读取报告示例](../examples/tasks/hid-read.json)，改好占位的 VID / PID、序列号和报告参数后再运行。并行分支需要能明确区分的设备选择条件。结果里的 `hex` 是最后一份报告的数据区，`reports` 包含输入报告列表。原始数据可能包含设备信息，分享报告前请检查。
+
+源码环境从项目依赖安装 `hidapi`。Linux 若出现权限错误，请按开发板厂商说明配置对应设备的 hidraw 权限。
 
 ## 4.6 · 固件版本与烧录记录
 

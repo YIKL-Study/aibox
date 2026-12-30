@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "name": "USB HID 报告预览 · 离线",
+  "steps": [
+    {
+      "id": "sample",
+      "type": "hid",
+      "params": {
+        "action": "preview",
+        "report_id": 2,
+        "length": 4,
+        "hex": "A1 02",
+        "pad": true
+      }
+    },
+    {
+      "id": "check_id",
+      "type": "assert",
+      "params": {
+        "source": "sample.wire_hex",
+        "op": "eq",
+        "value": "02 A1 02 00 00"
+      }
+    }
+  ]
+}

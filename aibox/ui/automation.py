@@ -135,7 +135,7 @@ class AutomationPage(TaskPage):
 
     def _check_task_ownership(self, steps):
         owner = self.owner
-        pages = (owner.production_page, owner.debug_page, owner.lora_page, owner.ble_page,
+        pages = (owner.production_page, owner.debug_page, owner.lora_page, owner.ble_page, owner.hid_page,
                  owner.modbus_page, owner.esp_page, owner.network_tools_page, owner.resources_page)
         if (self._closed or self.active or owner._workspace_switching or owner._flash_busy
                 or owner._assist is not None or any(page.active for page in pages)):

@@ -15,20 +15,21 @@ from aibox.ui.theme import set_tone
 DEFAULTS = {
     'mark': dict(text='调试标记'), 'wait': dict(seconds=1),
     'serial': dict(port='', baud=115200, expect='', timeout=3),
+    'hid': dict(action='preview', report_id=0, length=2, hex='01 02'),
     'flash': dict(backend='daplink', firmware_path=''),
     'build': dict(operation='inspect', parameters={}),
     'assert': dict(source='', op='eq', value=True),
     'snapshot': dict(seconds=10, limit=100), 'context': dict(parameters={}),
     'diagnose': dict(operation='environment'), 'monitor': dict(seconds=60, silence=30),
 }
-LABELS = dict(mark='标记', wait='等待', serial='串口', build='编译', flash='烧录',
+LABELS = dict(hid='USB HID', mark='标记', wait='等待', serial='串口', build='编译', flash='烧录',
               snapshot='日志快照', context='上下文', diagnose='自检', monitor='板卡监测', **{'assert': '断言'})
 LABELS.update({'parallel': '并行设备', 'repeat': '定次循环', 'branch': '条件分支', 'try': '异常记录', 'fail': '停止并报错'})
 JSON_KEYS = {'branches', 'then', 'else', 'steps', 'on_error', 'parameters', 'startup', 'serial_params', 'usb', 'document', 'files', 'headers', 'headers_env',
              'connection', 'operations', 'keys_env', 'commands', 'values', 'value', 'faults', 'ignore_faults'}
-NUMBER_KEYS = {'seconds', 'baud', 'timeout', 'capture_s', 'limit', 'base', 'unit', 'address',
+NUMBER_KEYS = {'report_id', 'input_id', 'input_length', 'interface', 'length', 'timeout_ms', 'seconds', 'baud', 'timeout', 'capture_s', 'limit', 'base', 'unit', 'address',
                'count', 'tcp_port', 'silence', 'chunk_size', 'interval_ms', 'max_bytes'}
-BOOL_KEYS = {'crlf', 'verify', 'allow_retest', 'response', 'tls'}
+BOOL_KEYS = {'pad', 'crlf', 'verify', 'allow_retest', 'response', 'tls'}
 
 
 def parse_value(key, text, previous):
@@ -46,7 +47,7 @@ def parse_value(key, text, previous):
             raise ValueError('请填写 true 或 false')
         return text.lower() == 'true'
     if key in NUMBER_KEYS or type(previous) in (float, int):
-        if key in ('base', 'address') and text.lower().startswith('0x'):
+        if key in ('base', 'address', 'report_id', 'input_id') and text.lower().startswith('0x'):
             return int(text, 16)
         value = json.loads(text)
         if type(value) not in (float, int):

@@ -401,7 +401,10 @@ def monitor(log_dir, *, seconds=30, output=None, cancel=None, progress=None, wri
             if now >= deadline:
                 break
             elapsed = (now - start) * 1000
-            cursor.drain(obs, elapsed, cancel, deadline)
+            # Never publish stale counts after a deadline interrupts a poll.
+            # The final bounded drain below still consumes the pending rows.
+            if not cursor.drain(obs, elapsed, cancel, deadline):
+                break
             obs.tick(elapsed)
             if progress and not cancel.is_set():
                 progress(obs.summary('running'))

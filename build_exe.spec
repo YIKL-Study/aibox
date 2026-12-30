@@ -17,8 +17,8 @@ a = Analysis(
            ('aibox/ui/controls', 'aibox/ui/controls'),
            ('tools/lvgl/node_modules', 'tools/lvgl/node_modules')]
           + collect_data_files('esptool') + copy_metadata('esptool') + collect_data_files('freetype')
-          + collect_data_files('pyocd') + copy_metadata('pyocd') + copy_metadata('paramiko'),
-    hiddenimports=['serial'] + collect_submodules('pyocd') + collect_submodules('aibox') + collect_submodules('esptool') + collect_submodules('bleak.backends') + collect_submodules('cantools.database') + collect_submodules('bitstruct'),
+          + collect_data_files('pyocd') + copy_metadata('pyocd') + copy_metadata('paramiko') + copy_metadata('hidapi'),
+    hiddenimports=['serial', 'hid'] + collect_submodules('pyocd') + collect_submodules('aibox') + collect_submodules('esptool') + collect_submodules('bleak.backends') + collect_submodules('cantools.database') + collect_submodules('bitstruct'),
     hookspath=[], hooksconfig={}, runtime_hooks=[],
     excludes=['tkinter', 'matplotlib', 'numpy', 'pytest', 'mcp'], noarchive=False,
 )

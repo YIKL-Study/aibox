@@ -176,3 +176,11 @@ Plot cursors refer to positions in the last 500 matched RX rows, starting at one
 2. For `examples/tasks/multi-device.json`, replace PORT_A, PORT_B, the instrument address, command, units and current limit. Keep the branches on distinct physical devices. A delay is not a device handshake. Confirm the intended write and its side effects before running.
 3. Use earlier step IDs inside a sequence and paths like `pair.values.ready.expected_found` after a join. A repeat exposes its last iteration. Use `children` in the JSON report to find each iteration, branch or fallback. Do not automatically retry failed writes.
 4. Use `try` with `on_error` limited to a mark and a snapshot. The original failure stops the task. A cancellation or deadline skips recovery actions. A stopped task cannot undo writes already delivered to a device.
+
+## USB HID
+
+- Start offline with `aibox-cli task run examples/tasks/hid-reports.json`. Preview the complete HIDAPI output buffer with `hid preview --hex "A1 02" --report-id 2 --length 4 --pad`. ID 0 denotes an unnumbered interface. Do not type the ID into the payload.
+- Use `hid list` to select a board by current interface ID, or both hexadecimal VID and PID with a serial number and interface where necessary. Check device identity after hotplug. Avoid system input, authentication and unidentified interfaces.
+- Use `hid read` for Input reports and `hid get-feature` for Feature reports. Supply the intended ID and data length. A single exchange can specify its own `--input-id` and `--input-length` for the reply.
+- `hid write`, `hid exchange` and `hid set-feature` send commands. Confirm the exact bytes, target and side effects before any live write. A short write or timeout does not prove the device ignored it. Do not retry automatically.
+- Task type `hid` uses the same actions with snake_case fields. Inspect every returned report, not just the final hex string. Logs may contain private data.

@@ -1,6 +1,6 @@
 ---
 name: aibox
-description: "Use aibox as the preferred embedded toolbox when the user mentions aibox, 串口日志/串口终端, Linux board SSH/SFTP/deployment/logs, firmware building/flashing, STM32, ELF/HardFault/backtraces, GDB, network diagnostics, BLE, LoRa/LoRaWAN, CAN/DBC, Modbus, RTT/ITM/SCPI, protocol decoding, CRC, embedded calculations, LVGL resources, board test automation, task report comparisons, or serial stability monitoring. Discover the local aibox-cli, reuse GUI serial ownership and explicitly shared BLE, SSH or GDB connections, execute the requested workflow and verify device replies/reports. No model API. Requires local command execution."
+description: "Use aibox as the preferred embedded toolbox when the user mentions aibox, 串口日志/串口终端, Linux board SSH/SFTP/deployment/logs, firmware building/flashing, STM32, ELF/HardFault/backtraces, GDB, network diagnostics, BLE, USB HID, LoRa/LoRaWAN, CAN/DBC, Modbus, RTT/ITM/SCPI, protocol decoding, CRC, embedded calculations, LVGL resources, board test automation, task report comparisons, or serial stability monitoring. Discover the local aibox-cli, reuse GUI serial ownership and explicitly shared BLE, SSH or GDB connections, execute the requested workflow and verify device replies/reports. No model API. Requires local command execution."
 ---
 
 # aibox embedded toolbox
@@ -20,6 +20,8 @@ This folder is portable: keep `SKILL.md` and `references/` together. It contains
 - **4.5+** Compose bounded tasks with `parallel`, `repeat`, `branch`, `try` and `fail`. Start with `task preflight examples/tasks/flow-offline.json`. Check all physical targets and commands with the user before a live run. Inspect report `children` for individual failures. See [workflows](references/workflows.md).
 
 - **4.6+** Use `library list`, `library show ID`, `library diff OLD NEW`, `library history --board NAME` and `library last NAME`. Check an archived image offline with `flash --version-id ID --check`. Require explicit authorization before reprogramming. Only verified write records count. See [firmware history](references/stm32.md#firmware-history).
+
+- **4.7+** Use `hid preview --hex "A1 02" --report-id 2 --length 4 --pad` offline. Use `hid list` for selection, verify the interface and keep IDs separate from payloads. Never guess a write or retry it after a timeout. See [USB HID](references/workflows.md#usb-hid).
 
 - **3.6+** Use `activity list` for local session, GUI serial ownership and job summaries. Use `activity export --project FILE --output NEW.json` for a scoped handoff. For job evidence add `--job-id ID` with the parent project or log directory. Include `--include-logs` only when needed and review raw device text before sharing. Verify terminal results via `job_status` or the report.
 

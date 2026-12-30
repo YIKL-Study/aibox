@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "name": "HID 读取输入报告 · 先核对 VID、PID 和实际数据长度",
+  "timeout_s": 20,
+  "steps": [
+    {
+      "id": "measurement",
+      "type": "hid",
+      "params": {
+        "action": "read",
+        "vid": "1234",
+        "pid": "ABCD",
+        "serial": "REPLACE-ME",
+        "report_id": 1,
+        "length": 64,
+        "count": 1,
+        "timeout_ms": 3000
+      }
+    },
+    {
+      "id": "received",
+      "type": "assert",
+      "params": {
+        "source": "measurement.report_id",
+        "op": "eq",
+        "value": 1
+      }
+    }
+  ]
+}

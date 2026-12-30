@@ -11,7 +11,7 @@ CONTROL = {
     'try': {'steps', 'on_error'},
     'fail': {'message'},
 }
-LEAVES = {'serial', 'debug', 'modbus', 'ble', 'mark', 'wait', 'assert', 'snapshot'}
+LEAVES = {'hid', 'serial', 'debug', 'modbus', 'ble', 'mark', 'wait', 'assert', 'snapshot'}
 COMPARISONS = ('eq', 'ne', 'lt', 'le', 'gt', 'ge', 'contains')
 
 
@@ -88,8 +88,15 @@ def max_steps(steps):
                 raise ValueError('parallel 需要 2–8 个分支，不可嵌套并行')
             costs = [visit(group, depth + 1, parallel or kind == 'parallel') for group in children]
             if kind == 'parallel':
+                from aibox.core.usb_hid import overlaps
                 used = set()
+                hid_devices = []
                 for group in children:
+                    devices = [s.get('params', {}) for s in leaves(group) if s['type'] == 'hid'
+                               and s.get('params', {}).get('action') not in ('list', 'preview')]
+                    if any(overlaps(first, second) for first in hid_devices for second in devices):
+                        raise ValueError(f'{key} 的并行分支可能占用同一 HID 设备，请指定不同的接口或序列号')
+                    hid_devices.extend(devices)
                     endpoints = {_endpoint(s) for s in leaves(group)} - {None}
                     if used & endpoints:
                         raise ValueError(f'{key} 的并行分支重复占用同一设备')

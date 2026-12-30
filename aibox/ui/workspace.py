@@ -111,7 +111,7 @@ class WorkspaceMixin:
         if self.reports_page.active or self.dual_serial_page.active or self.simulator_page.active:return True
         if self.linux_page.active:
             return True
-        if self.stm32_page.active or self.diagnostics_page.active or self.production_page.active or self.debug_page.active or self.codec_page.active or self.devices_page.active or self.protocol_page.engaged or self.can_page.active or self.can_page.playing or self._serial_closing is not None or self.lora_page.active or self.ble_page.active or self.modbus_page.active or self.esp_page.active or self.network_tools_page.active or self.resources_page.active or self._automation_active() or self.timeline_page.active:
+        if self.stm32_page.active or self.diagnostics_page.active or self.production_page.active or self.debug_page.active or self.codec_page.active or self.devices_page.active or self.protocol_page.engaged or self.can_page.active or self.can_page.playing or self._serial_closing is not None or self.lora_page.active or self.ble_page.active or self.hid_page.active or self.library_page.active or self.modbus_page.active or self.esp_page.active or self.network_tools_page.active or self.resources_page.active or self._automation_active() or self.timeline_page.active:
             return True
         if self._reader is not None or self._sender is not None or self._flash_busy or self._timer_active:
             return True

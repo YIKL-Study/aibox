@@ -273,6 +273,7 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
             ("panel", "设备控制面板", "串口", "导入 JSON，复用主串口监看数值、仪表和控制设备。", self._build_device_panel),
             ("connections", "共享连接", "AI 工作台", "复用本机 CLI 会话中的 BLE、SSH、GDB 连接。", self._build_connections_page),
             ("library", "固件版本库", "固件工具", "保存固件、对比版本，按板卡查询烧录历史。", self._build_library_page),
+            ("hid", "USB HID 调试", "通信调试", "枚举 USB 接口、预览报告、收发 HEX 和 Feature Report。", self._build_hid_page),
             ("settings", "设置", "设置", "告警规则、协议帧解析和日志清理策略。", self._build_settings_page),
         ]
         for key, title, category, description, builder in pages:
@@ -389,6 +390,11 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
     def _build_lora_page(self):
         self.lora_page = LoRaPage(self)
         return self.lora_page
+
+    def _build_hid_page(self):
+        from aibox.ui.usb_hid import HIDPage
+        self.hid_page = HIDPage(self)
+        return self.hid_page
 
     def _build_ble_page(self):
         self.ble_page = BLEPage(self)
@@ -1903,6 +1909,7 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
         self.network_tools_page.shutdown()
         self.resources_page.shutdown()
         self.shared_connections.shutdown()
+        self.hid_page.shutdown()
         self.ble_page.shutdown()
         self.lora_page.shutdown()
         self.can_page.shutdown()

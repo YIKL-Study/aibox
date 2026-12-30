@@ -103,6 +103,9 @@ def _inspect(kind, p, root, cancel):
         if p['function'] in (3, 4):
             decode_registers([0] * p.get('count', 1), **{k: p[k] for k in (
                 'data_type', 'byte_order', 'word_order', 'scale', 'offset') if k in p})
+    elif kind == 'hid':
+        from aibox.core.usb_hid import validate
+        validate(p)
     elif kind == 'ble':
         from aibox.core.ble import timeout_value
         from aibox.core.data_tools import parse_hex

@@ -17,7 +17,7 @@ from pathlib import Path
 from aibox.core.network_tools import redact, safe_payload, safe_url
 from aibox.core.resources import write_outputs
 from aibox.core.serial_params import framing, serial_payload, validate_serial
-from aibox.core import task_flow
+from aibox.core import task_flow, usb_hid
 
 PARAMS={
  'wait':{'seconds'},'mark':{'text'},
@@ -46,6 +46,7 @@ PARAMS={
 }
 
 
+PARAMS['hid'] = usb_hid.FIELDS
 PARAMS.update(task_flow.CONTROL)
 
 
@@ -151,6 +152,8 @@ def validate_task(document, *, allow_bindings=True, _prior=None):
         if not isinstance(kind, str) or kind not in PARAMS or not isinstance(params,dict) or set(params)-PARAMS[kind]:raise ValueError('未知步骤类型或参数：%s'%kind)
         if kind in task_flow.CONTROL:
             task_flow.validate_control(step, ids, allow_bindings)
+        if kind == 'hid':
+            usb_hid.validate(params)
         if kind in ('serial', 'flash') and 'usb' in params:
             from aibox.core.board_profiles import validate_board
             validate_board(dict(usb=params['usb']))
@@ -559,6 +562,10 @@ class TaskRunner:
             from aibox.core.lora import execute
             if 'input_from' in p:p['data']=result_path(results,p.pop('input_from'))
             value=execute(**p);self.log('LORA',json.dumps(value,ensure_ascii=False));return value
+        if kind == 'hid':
+            value = usb_hid.execute(p, cancel=self.cancel_event, register=self.register)
+            self.log('HID', json.dumps(value, ensure_ascii=False))
+            return value
         if kind=='ble':
             from aibox.core.ble import run_task_step
             return run_task_step(p,self)

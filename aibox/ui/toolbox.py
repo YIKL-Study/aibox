@@ -28,7 +28,7 @@ _TOOL_GLYPHS = {
     'rtt': 'terminal', 'stm32_rtt': 'terminal', 'itm': 'activity', 'fault': 'alert', 'stm32_fault': 'alert',
     'linux_files': 'folder', 'linux_logs': 'file', 'linux_diagnostics': 'activity', 'linux_connection': 'network',
     'stm32_serial': 'serial', 'stm32_flash': 'commands', 'stm32_target': 'chip',
-    'can': 'activity', 'modbus': 'network', 'ble': 'network', 'lora': 'network', 'protocol': 'workflow',
+    'can': 'activity', 'modbus': 'network', 'ble': 'network', 'hid': 'chip', 'lora': 'network', 'protocol': 'workflow',
     'timeline': 'clock', 'resources': 'tools', 'data': 'file', 'codec': 'workflow', 'calc': 'settings',
     'artifacts': 'file', 'stm32_artifacts': 'file', 'simulator': 'simulator',
 }
@@ -706,7 +706,7 @@ class ToolboxShell(QWidget):
         jobs = ['烧录'] if owner._flash_busy else []
         pages = [('虚拟串口', owner.simulator_page), ('调试任务', owner.automation_page), ('逐台测试', owner.production_page), ('调试接口', owner.debug_page),
                  ('固件版本库', owner.library_page), ('固件文件', owner.firmware_page), ('显示资源', owner.resources_page), ('HTTP/MQTT', owner.network_tools_page),
-                 ('Modbus', owner.modbus_page), ('ESP', owner.esp_page), ('蓝牙', owner.ble_page), ('工具自检', owner.diagnostics_page)]
+                 ('Modbus', owner.modbus_page), ('ESP', owner.esp_page), ('蓝牙', owner.ble_page), ('USB HID', owner.hid_page), ('工具自检', owner.diagnostics_page)]
         pages += [('STM32/' + key, page) for key, page in owner.stm32_page.panels.items()]
         pages += [('Linux/' + key, getattr(owner.linux_page, key)) for key in ('command', 'files', 'logs', 'diagnostics')]
         for title, page in pages:

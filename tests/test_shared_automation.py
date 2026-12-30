@@ -29,7 +29,7 @@ def linux(host):
 def page(qtbot, monkeypatch, tmp_path):
     idle = SimpleNamespace(active=False)
     owner = SimpleNamespace(
-        production_page=idle, debug_page=idle, lora_page=idle, ble_page=idle, modbus_page=idle,
+        production_page=idle, debug_page=idle, lora_page=idle, ble_page=idle, hid_page=idle, modbus_page=idle,
         esp_page=idle, network_tools_page=idle, resources_page=idle, _assist=None, _bridge=None,
         _project=None, _timeline=None, _writer=None, _reader=object(), _log_dir=str(tmp_path),
         _workspace_switching=False, _flash_busy=False, _modbus_ownership_changed=lambda: None,
@@ -92,6 +92,13 @@ def test_shared_ssh_confirms_recipe_targets_once_before_serial_close(page, monke
     assert 'secret-command' not in text and 'PRIVATE_ENV' not in text
     assert page.events == (['close', 'runner', 'start'] if answer == QMessageBox.Yes else [])
     assert json.loads(page.editor.toPlainText()) == task
+
+
+def test_hid_operation_blocks_task_before_serial_close(page):
+    page.owner.hid_page = SimpleNamespace(active=True)
+    page.editor.setPlainText(json.dumps(document(task_step('monitor', dict(seconds=1)))))
+    page.run()
+    assert not page.events and '后台任务' in page.output.toPlainText()
 
 
 def test_unbound_linux_task_uses_recipe_without_question_or_serial_close(page, monkeypatch):

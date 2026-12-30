@@ -68,6 +68,8 @@ def run():
     win.network_tools_page.shutdown()
     win.resources_page.shutdown()
     win.shared_connections.shutdown()
+    win.library_page.shutdown()
+    win.hid_page.shutdown()
     win.ble_page.shutdown()
     win.lora_page.shutdown()
     win.can_page.shutdown()

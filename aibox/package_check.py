@@ -15,7 +15,10 @@ def run(destination):
         from aibox.core.log_writer import LogWriter
         from aibox.core.alert import AlertEngine
         from aibox.ui.main_window import MainWindow
-        import paho.mqtt.client, requests, pyocd
+        import paho.mqtt.client, requests, pyocd, hid
+        from aibox.core.usb_hid import execute as hid_command
+        assert callable(hid.enumerate) and callable(hid.device)
+        assert hid_command(dict(action='preview', report_id=2, hex='0A'))['wire_hex'] == '02 0A'
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             source=root/'pixel.png';Image.new('RGB',(2,2),'red').save(source)
@@ -111,11 +114,11 @@ def run(destination):
             assert win._assist_totals['RX'] == (0, 0)
             win.toolbox.open_tool('home')
             win.close();app.processEvents()
-            for name in ('data_page','firmware_page','calculators_page','modbus_page','esp_page','network_tools_page','resources_page','automation_page','timeline_page','ble_page','lora_page','can_page','protocol_page','codec_page','debug_page','production_page','diagnostics_page','terminal_page','dual_serial_page','stm32_page','linux_page','devices_page'):
+            for name in ('data_page','firmware_page','calculators_page','modbus_page','esp_page','network_tools_page','resources_page','automation_page','timeline_page','ble_page','hid_page','library_page','lora_page','can_page','protocol_page','codec_page','debug_page','production_page','diagnostics_page','terminal_page','dual_serial_page','stm32_page','linux_page','devices_page'):
                 getattr(win,name).shutdown()
             for name in ('forward_page','reports_page','toolbox'):getattr(win,name).shutdown()
             win.shutdown();win.close_workspace_resources();writer.close()
-        result={'status':'passed','gui_route_count':len(routes),'checks':['GUI', 'all workbench routes in light and dark', 'independent network counters','image','freetype','bundled Node/LVGL font','esptool import','pyocd','HTTP/MQTT','CAN/DBC codec','protocol codec','Matter TLV / CBOR','device profiles','ITM','hardware calculations','firmware manifest/unit reports','VT serial terminal','STM32 fault/ELF','GDB MI parser','psutil native import','SSH crypto/host-key validation','Linux workbench lifecycle','DNS subprocess','legacy toolbox preferences','white workbench, icons and glow','serial include/exclude rules','dual serial and artifact routes']}
+        result={'status':'passed','gui_route_count':len(routes),'checks':['GUI', 'all workbench routes in light and dark', 'independent network counters','image','freetype','bundled Node/LVGL font','esptool import','HIDAPI offline report','pyocd','HTTP/MQTT','CAN/DBC codec','protocol codec','Matter TLV / CBOR','device profiles','ITM','hardware calculations','firmware manifest/unit reports','VT serial terminal','STM32 fault/ELF','GDB MI parser','psutil native import','SSH crypto/host-key validation','Linux workbench lifecycle','DNS subprocess','legacy toolbox preferences','white workbench, icons and glow','serial include/exclude rules','dual serial and artifact routes']}
     except Exception as exc:
         import traceback
         result['error']=repr(exc)

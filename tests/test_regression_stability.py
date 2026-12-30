@@ -294,6 +294,26 @@ def test_task_timeout_is_a_regression_and_keeps_partial_monitor_evidence(tmp_pat
     assert compare(baseline, data['report'])['status'] == 'regression'
 
 
+def test_monitor_does_not_publish_stale_progress_for_an_expired_poll(tmp_path, monkeypatch):
+    from aibox.core.stability import LogCursor, monitor
+    original = LogCursor.drain
+    seen = []
+    interrupted = False
+
+    def expire_first(self, *args):
+        nonlocal interrupted
+        if not interrupted:
+            interrupted = True
+            append_line(tmp_path, 'RX', 'READY')
+            return False  # Deadline expired before reading the new record.
+        return original(self, *args)
+
+    monkeypatch.setattr(LogCursor, 'drain', expire_first)
+    result = monitor(tmp_path, seconds=.15, progress=lambda data: seen.append(data['rx_records']))
+    assert not seen
+    assert result['rx_records'] == 1 and result['status'] == 'passed'
+
+
 @pytest.mark.parametrize('failure', ['rejected', 'error'])
 def test_live_writer_fault_invalidates_otherwise_healthy_run(tmp_path, failure):
     from aibox.core.stability import monitor

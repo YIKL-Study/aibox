@@ -63,6 +63,7 @@ ROUTES = [
     Route('itm','debug','ITM 数据解析','tools','MCU 调试','itm',keywords='SWO 离线 原始数据'),
     Route('debug','debug','RTT / ITM / SCPI','tools','MCU 调试',keywords='兼容入口 调试接口'),
     Route('modbus','modbus','Modbus','tools','设备与协议',keywords='RTU TCP 寄存器'),
+    Route('hid','hid','USB HID','tools','设备与协议',keywords='接口 调试 VID PID Report ID Feature 输入 输出 收发 HEX'),
     Route('ble','ble','蓝牙 BLE','tools','设备与协议',keywords='GATT 通知 扫描 读写'),
     Route('lora','lora','LoRa / LoRaWAN','tools','设备与协议',keywords='解码 组帧 空中时间 串口模块'),
     Route('can','can','CAN / DBC 离线工具','tools','设备与协议',keywords='CAN FD J1939 回放 信号'),
