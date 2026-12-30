@@ -1,0 +1,121 @@
+{
+  "version": 1,
+  "name": "串口启动与 SCPI 电流验收 · 按实物替换端口和仪器",
+  "timeout_s": 60,
+  "steps": [
+    {
+      "id": "guard",
+      "type": "try",
+      "params": {
+        "steps": [
+          {
+            "id": "pair",
+            "type": "parallel",
+            "params": {
+              "branches": [
+                [
+                  {
+                    "id": "delay",
+                    "type": "wait",
+                    "params": {
+                      "seconds": 0.5
+                    }
+                  },
+                  {
+                    "id": "start",
+                    "type": "serial",
+                    "params": {
+                      "port": "PORT_A",
+                      "baud": 115200,
+                      "text": "START",
+                      "ending": "crlf",
+                      "timeout": 3
+                    }
+                  }
+                ],
+                [
+                  {
+                    "id": "ready",
+                    "type": "serial",
+                    "params": {
+                      "port": "PORT_B",
+                      "baud": 115200,
+                      "expect": "READY",
+                      "timeout": 8
+                    }
+                  }
+                ]
+              ]
+            }
+          },
+          {
+            "id": "readings",
+            "type": "repeat",
+            "params": {
+              "count": 3,
+              "steps": [
+                {
+                  "id": "current",
+                  "type": "debug",
+                  "params": {
+                    "operation": "scpi",
+                    "parameters": {
+                      "host": "instrument.invalid",
+                      "port": 5025,
+                      "command": "MEAS:CURR?",
+                      "timeout": 3
+                    }
+                  }
+                },
+                {
+                  "id": "check",
+                  "type": "branch",
+                  "params": {
+                    "source": "current.number",
+                    "op": "le",
+                    "value": 0.5,
+                    "then": [
+                      {
+                        "id": "good",
+                        "type": "mark",
+                        "params": {
+                          "text": "电流未超上限"
+                        }
+                      }
+                    ],
+                    "else": [
+                      {
+                        "id": "over",
+                        "type": "fail",
+                        "params": {
+                          "message": "电流超过 0.5 A，停止任务"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "on_error": [
+          {
+            "id": "error",
+            "type": "mark",
+            "params": {
+              "text": "设备验收失败"
+            }
+          },
+          {
+            "id": "context",
+            "type": "snapshot",
+            "params": {
+              "seconds": 60,
+              "limit": 100
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

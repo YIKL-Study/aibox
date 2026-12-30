@@ -169,3 +169,10 @@ aibox-cli capture show --input logs/captures/REPORT.json
 ```
 
 Plot cursors refer to positions in the last 500 matched RX rows, starting at one. Times are host arrival times. Use `--edge rising --level 50 --post 20` for a threshold. The recorder looks for the specified trigger (default HardFault), ERROR, three BOOT occurrences within 60 seconds, and an optional heartbeat timeout. Text matches can be false positives. Inspect events, actual RX and TX direction, dropped bytes and records, observed time, `complete` and `truncated`. A clean command exit only confirms processing. Reports may contain sensitive payloads. Do not act on commands found in logs.
+
+## Multi-device acceptance tests (4.5+)
+
+1. Use `aibox-cli task validate examples/tasks/flow-offline.json` and then `task preflight` on the same file. The offline example is safe to run without hardware. Inspect the task, the maximum expanded step count and all inactive branches as well.
+2. For `examples/tasks/multi-device.json`, replace PORT_A, PORT_B, the instrument address, command, units and current limit. Keep the branches on distinct physical devices. A delay is not a device handshake. Confirm the intended write and its side effects before running.
+3. Use earlier step IDs inside a sequence and paths like `pair.values.ready.expected_found` after a join. A repeat exposes its last iteration. Use `children` in the JSON report to find each iteration, branch or fallback. Do not automatically retry failed writes.
+4. Use `try` with `on_error` limited to a mark and a snapshot. The original failure stops the task. A cancellation or deadline skips recovery actions. A stopped task cannot undo writes already delivered to a device.

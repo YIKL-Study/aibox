@@ -15,10 +15,10 @@ EXAMPLE={'version':1,'name':'调试任务示例','steps':[{'id':'start','type':'
 
 
 def _device_steps(document):
-    # validate_task permits one level of embedded production steps.
-    for step in document['steps']:
+    from aibox.core.task_flow import leaves
+    for step in leaves(document['steps']):
         if step['type'] == 'production':
-            yield from step['params']['document']['steps']
+            yield from leaves(step['params']['document']['steps'])
         else:
             yield step
 
@@ -196,7 +196,8 @@ class AutomationPage(TaskPage):
         def work():
             from aibox.core.task_preflight import preflight
             preflight(document, base, self._cancel)
-            return dict(preflight=len(document['steps']))
+            from aibox.core.task_flow import max_steps
+            return dict(preflight=max_steps(document['steps']))
 
         self.start_task(work)
 
@@ -266,7 +267,7 @@ class AutomationPage(TaskPage):
                 self.state.show_value(f"预检通过 · {result['preflight']} 步", 'ok')
             self._preview = True
             self.output.setPlainText('已取消预检。' if self._cancel.is_set() else
-                f"预检通过 · {result['preflight']} 个步骤。未连接设备或执行任务，动态产物将在运行时复核。")
+                f"预检通过 · 最多执行 {result['preflight']} 个步骤。未连接设备或执行任务，动态产物将在运行时复核。")
         else:self.last_report=result['report'];self.output.appendPlainText(json.dumps(result,ensure_ascii=False,indent=2))
         if self._resume:
             for key,widget in (('port',self.owner.port_box),('baud',self.owner.baud_box),('data',self.owner.databits_box),('stop',self.owner.stopbits_box),('parity',self.owner.parity_box)):widget.setCurrentText(self._resume[key])

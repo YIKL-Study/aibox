@@ -17,6 +17,7 @@ from pathlib import Path
 from aibox.core.network_tools import redact, safe_payload, safe_url
 from aibox.core.resources import write_outputs
 from aibox.core.serial_params import framing, serial_payload, validate_serial
+from aibox.core import task_flow
 
 PARAMS={
  'wait':{'seconds'},'mark':{'text'},
@@ -43,6 +44,9 @@ PARAMS={
  'production':{'manifest','serial','document','report_dir','allow_retest'},
  'assert':{'source','op','value'},'snapshot':{'seconds','grep','direction','limit'},
 }
+
+
+PARAMS.update(task_flow.CONTROL)
 
 
 class SerialFailure(ValueError):
@@ -85,6 +89,10 @@ def task_settings(document):
         if not isinstance(step, dict) or not isinstance(step.get('params'), dict):
             continue
         p, out = step['params'], dest['params']
+        if isinstance(step.get('type'), str) and step['type'] in task_flow.CONTROL:
+            for nested, output in zip(task_flow.groups(step), task_flow.groups(dest)):
+                if isinstance(nested, list) and isinstance(output, list):
+                    output[:] = task_settings({'steps': nested})['steps']
         if step.get('type') == 'production' and 'document' in p:
             out['document'] = task_settings(p['document'])
         if step.get('type') not in ('serial', 'flash'):
@@ -122,7 +130,7 @@ def load_task(path):
     return document
 
 
-def validate_task(document, *, allow_bindings=True):
+def validate_task(document, *, allow_bindings=True, _prior=None):
     if not isinstance(document,dict) or type(document.get('version')) is not int or document['version']!=1:raise ValueError('任务格式版本须为 1')
     if set(document)-{'version','name','steps','report','timeout_s','simulation'}:raise ValueError('任务包含未知字段')
     if not isinstance(document.get('name'),str) or not document['name'].strip():raise ValueError('任务名称不能为空')
@@ -131,13 +139,18 @@ def validate_task(document, *, allow_bindings=True):
     if type(timeout) not in (int,float) or not math.isfinite(timeout) or not 1<=timeout<=86400:raise ValueError('任务总超时须为 1–86400 秒')
     steps=document.get('steps')
     if not isinstance(steps,list) or not 1<=len(steps)<=200:raise ValueError('任务需要 1–200 个步骤')
-    ids=set()
+    if _prior is None and any(isinstance(s, dict) and isinstance(s.get('type'), str)
+                              and s['type'] in task_flow.CONTROL for s in steps):
+        task_flow.max_steps(steps)
+    ids=set(_prior or ())
     producers=set()
     for step in steps:
         if not isinstance(step,dict) or set(step)-{'id','type','params'}:raise ValueError('步骤只允许 id/type/params；不支持隐式重试或脚本')
         key=step.get('id');kind=step.get('type');params=step.get('params',{})
         if not isinstance(key,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]{0,63}',key) or key in ids:raise ValueError('步骤 id 须唯一且为标识符')
-        if kind not in PARAMS or not isinstance(params,dict) or set(params)-PARAMS[kind]:raise ValueError('未知步骤类型或参数：%s'%kind)
+        if not isinstance(kind, str) or kind not in PARAMS or not isinstance(params,dict) or set(params)-PARAMS[kind]:raise ValueError('未知步骤类型或参数：%s'%kind)
+        if kind in task_flow.CONTROL:
+            task_flow.validate_control(step, ids, allow_bindings)
         if kind in ('serial', 'flash') and 'usb' in params:
             from aibox.core.board_profiles import validate_board
             validate_board(dict(usb=params['usb']))
@@ -269,6 +282,7 @@ class TaskRunner:
         self._deadline=None
         self._timed_out=False
         self._serial_permit = None
+        self._children = set()
         self.monitor_dir = self.log_dir
         self.monitor_writer = writer
         self.monitor_progress = None
@@ -286,6 +300,29 @@ class TaskRunner:
                 self._serial_permit = None
                 permit.close()
 
+    def child(self):
+        child = TaskRunner(self.log_dir, self.base_dir, self.recorder, self.writer,
+                           cancel=self.cancel_event, handlers=self.handlers)
+        child._deadline = self._deadline
+        with self._lock:
+            self.check()
+            self._children.add(child)
+        return child
+
+    def release_child(self, child):
+        with self._lock:
+            self._children.discard(child)
+        child.close_resources()
+
+    def close_resources(self):
+        with self._lock:
+            resources, self._resources = self._resources, []
+        for resource in resources:
+            try:
+                resource.close()
+            except Exception:
+                pass
+
     def request_cancel(self):
         """Revoke queued work before acknowledging cancellation. Drivers close separately."""
         with self._lock:
@@ -294,13 +331,17 @@ class TaskRunner:
                     self._serial_permit.close()
             finally:
                 self.cancel_event.set()
+            children = list(self._children)
+        for child in children:
+            child.request_cancel()
 
     def cancel(self):
         self.request_cancel()
-        with self._lock:resources=list(self._resources)
-        for resource in resources:
-            try:resource.close()
-            except Exception:pass
+        with self._lock:
+            children = list(self._children)
+        for child in children:
+            child.cancel()
+        self.close_resources()
 
     def check(self):
         if self._timed_out:raise TimeoutError('任务总超时，未自动重试')
@@ -324,7 +365,7 @@ class TaskRunner:
         from aibox.core.task_preflight import preflight
         document=copy.deepcopy(document)
         preflight(document, self.base_dir, self.cancel_event)
-        from aibox.core.serial_simulator import VirtualSerial, run_step
+        from aibox.core.serial_simulator import VirtualSerial
         virtual = VirtualSerial(document['simulation']) if 'simulation' in document else None
         task_id=uuid.uuid4().hex;started=time.monotonic();results={};records=[];status='passed'
         self._deadline=started+document.get('timeout_s',600)
@@ -353,25 +394,10 @@ class TaskRunner:
                                                                       'faults', 'silences', 'disconnects')}
                                 self.on_step(dict(task_id=task_id, step_id=step_id, state='monitoring', data=summary))
                         self.monitor_progress = progress
-                    if step['type'] in ('serial', 'flash') and 'usb' in params:
-                        from aibox.core.board_profiles import confirm_port, validate_board
-                        rule = validate_board(dict(usb=params.pop('usb')))
-                        confirm_port(dict(board_config=rule), params['port'])
-                        if step['type'] == 'flash':
-                            params['usb'] = rule['usb']
-                        self.check()
-                    if step['type'] == 'serial':
-                        params.pop('after', None)
-                    if step['type']=='serial' and 'hex_from' in params:
-                        params['hex']=result_path(results,params.pop('hex_from'))
-                    if virtual is not None and step['type'] == 'serial':
-                        # Never dispatch virtual traffic through session handlers or the GUI bridge.
-                        value = run_step(virtual, params, self.cancel_event)
-                    elif virtual is None and step['type'] in self.handlers:
-                        value = self.handlers[step['type']](params, self)
-                    else:
-                        value = self.execute(step['type'], params, results)
-                    self.check();results[step['id']]=value;entry.update(status='passed',result=report_data(value))
+                    value = self.dispatch(task_id, step, params, results, entry, virtual)
+                    self.check()
+                    results[step['id']] = value
+                    entry.update(status='passed', result=task_flow.summary(step['type'], value))
                 except Exception as exc:
                     if time.monotonic() >= self._deadline and not self.cancel_event.is_set():
                         self._timed_out = True
@@ -391,10 +417,7 @@ class TaskRunner:
             records.append(dict(id=None,type='runner',status=status,error=str(exc)))
         finally:
             deadline_timer.cancel()
-            with self._lock:resources=list(self._resources);self._resources.clear()
-            for resource in resources:
-                try:resource.close()
-                except Exception:pass
+            self.close_resources()
             if self.recorder:self.recorder.set_context()
         result=dict(version=1,task_id=task_id,name=document['name'],status=status,steps=records,
                     elapsed_ms=(time.monotonic()-started)*1000,finished_at=datetime.now().astimezone().isoformat(),log_dir=str(self.log_dir),report=str(report))
@@ -411,6 +434,31 @@ class TaskRunner:
         write_outputs({report:body.encode('utf-8'),html_report:page.encode('utf-8')})
         if self.recorder:self.recorder.flush()
         return result
+
+    def dispatch(self, task_id, step, params, results, entry, virtual=None):
+        self.check()
+        if step['type'] in task_flow.CONTROL:
+            return task_flow.execute_control(self, task_id, step['type'], params, results, entry)
+        if step['type'] in ('serial', 'flash') and 'usb' in params:
+            from aibox.core.board_profiles import confirm_port, validate_board
+            rule = validate_board(dict(usb=params.pop('usb')))
+            confirm_port(dict(board_config=rule), params['port'])
+            if step['type'] == 'flash':
+                params['usb'] = rule['usb']
+            self.check()
+        if step['type'] == 'serial':
+            params.pop('after', None)
+        if step['type']=='serial' and 'hex_from' in params:
+            params['hex']=result_path(results,params.pop('hex_from'))
+        if virtual is not None and step['type'] == 'serial':
+            # Never dispatch virtual traffic through session handlers or the GUI bridge.
+            from aibox.core.serial_simulator import run_step
+            value = run_step(virtual, params, self.cancel_event)
+        elif virtual is None and step['type'] in self.handlers:
+            value = self.handlers[step['type']](params, self)
+        else:
+            value = self.execute(step['type'], params, results)
+        return value
 
     def execute(self,kind,params,results):
         p=dict(params)

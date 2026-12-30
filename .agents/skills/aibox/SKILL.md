@@ -17,6 +17,8 @@ This folder is portable: keep `SKILL.md` and `references/` together. It contains
 
 - **4.4+** Validate user or AI-authored panels with `panel validate --input FILE`. Rehearse RX using `panel decode --input FILE --line LINE` and preview exact outgoing bytes with `panel preview --input FILE --id ID --value NUMBER`. Do not use `panel send` without explicit authorization for the specific operation. See [panel schema](references/interfaces.md#device-panels).
 
+- **4.5+** Compose bounded tasks with `parallel`, `repeat`, `branch`, `try` and `fail`. Start with `task preflight examples/tasks/flow-offline.json`. Check all physical targets and commands with the user before a live run. Inspect report `children` for individual failures. See [workflows](references/workflows.md).
+
 - **3.6+** Use `activity list` for local session, GUI serial ownership and job summaries. Use `activity export --project FILE --output NEW.json` for a scoped handoff. For job evidence add `--job-id ID` with the parent project or log directory. Include `--include-logs` only when needed and review raw device text before sharing. Verify terminal results via `job_status` or the report.
 
 - **3.7+** Run `device scan --project FILE` before applying USB board settings. Require an explicit profile ID and port, especially for ambiguous matches. `device select` with `--parameters` containing `port` rechecks and persists that port. Inspect `board_config`, STM32 build settings and active port before any hardware action.

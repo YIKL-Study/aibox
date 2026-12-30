@@ -137,7 +137,8 @@ class Activity:
 
 
 def task_activity(source, document, log_dir, **context):
-    ports = {_port(s.get('params', {}).get('port')) for s in document['steps']
+    from aibox.core.task_flow import leaves
+    ports = {_port(s.get('params', {}).get('port')) for s in leaves(document['steps'])
              if s['type'] in ('serial', 'modbus', 'flash', 'esp')}
     ports.discard('')
     return Activity(source, 'task', log_dir, total=len(document['steps']),

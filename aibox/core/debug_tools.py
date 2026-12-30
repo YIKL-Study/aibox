@@ -111,13 +111,21 @@ class TCPChannel:
     def __exit__(self,*args):self.close()
 
 
-def scpi(host,port=5025,command='*IDN?',action='query',response='line',timeout=5,max_bytes=65536,cancel=None,logger=None,register=None):
+def validate_scpi(host,port=5025,command='*IDN?',action='query',response='line',timeout=5,max_bytes=65536):
+    if not isinstance(host,str) or not host.strip() or len(host)>253 or any(c.isspace() or c in '/\\\x00' for c in host):
+        raise ValueError('SCPI host 须为主机名或 IP')
+    count(port,1,65535,'SCPI 端口')
+    number(timeout,.1,30,'SCPI 超时秒')
     if action not in ('query','write') or response not in ('line','block'):raise ValueError('SCPI action=query/write，response=line/block')
     if not isinstance(command,str) or not 1<=len(command)<=4096 or any(c in command for c in '\r\n\x00'):raise ValueError('SCPI 命令须为单行 1–4096 字符')
     raw=command.encode('ascii',errors='strict')+b'\n'
     if action=='query' and '?' not in command:raise ValueError('query 命令须含 ?；写操作请显式选择 write')
     if action=='write' and '?' in command:raise ValueError('含 ? 的命令请选择 query 并读取响应')
-    maximum=count(max_bytes,1,MAX_BYTES,'响应上限')
+    return raw, count(max_bytes,1,MAX_BYTES,'响应上限')
+
+
+def scpi(host,port=5025,command='*IDN?',action='query',response='line',timeout=5,max_bytes=65536,cancel=None,logger=None,register=None):
+    raw, maximum = validate_scpi(host, port, command, action, response, timeout, max_bytes)
     with TCPChannel(host,port,timeout,cancel,logger,register) as channel:
         channel.send(raw)
         if action=='write':return dict(action=action,sent=len(raw),acknowledged=False,note='仅确认 TCP 写入，不代表仪器已执行；未自动重试')

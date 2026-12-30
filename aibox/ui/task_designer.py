@@ -4,7 +4,7 @@ import json
 
 from PySide6.QtCore import Qt, QSignalBlocker, QModelIndex, QSize
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+    QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QPlainTextEdit, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QListWidget, QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -23,7 +23,8 @@ DEFAULTS = {
 }
 LABELS = dict(mark='标记', wait='等待', serial='串口', build='编译', flash='烧录',
               snapshot='日志快照', context='上下文', diagnose='自检', monitor='板卡监测', **{'assert': '断言'})
-JSON_KEYS = {'parameters', 'startup', 'serial_params', 'usb', 'document', 'files', 'headers', 'headers_env',
+LABELS.update({'parallel': '并行设备', 'repeat': '定次循环', 'branch': '条件分支', 'try': '异常记录', 'fail': '停止并报错'})
+JSON_KEYS = {'branches', 'then', 'else', 'steps', 'on_error', 'parameters', 'startup', 'serial_params', 'usb', 'document', 'files', 'headers', 'headers_env',
              'connection', 'operations', 'keys_env', 'commands', 'values', 'value', 'faults', 'ignore_faults'}
 NUMBER_KEYS = {'seconds', 'baud', 'timeout', 'capture_s', 'limit', 'base', 'unit', 'address',
                'count', 'tcp_port', 'silence', 'chunk_size', 'interval_ms', 'max_bytes'}
@@ -68,6 +69,9 @@ class TaskDesigner(QWidget):
         self.name.textChanged.connect(self._rename_task)
         self.add_kind = QComboBox()
         self.add_kind.addItems(list(PARAMS))
+        self.add_kind.setToolTip('parallel 并行 · branch 分支 · repeat 循环 · try 异常记录 · fail 停止')
+        for key, name in LABELS.items():
+            self.add_kind.setItemData(self.add_kind.findText(key), name, Qt.ToolTipRole)
         self.add_button = QPushButton('添加步骤')
         self.add_button.clicked.connect(self._add)
         self.up, self.down, self.remove_button = QPushButton('上移'), QPushButton('下移'), QPushButton('删除')
@@ -96,6 +100,9 @@ class TaskDesigner(QWidget):
         title = QHBoxLayout()
         title.addWidget(QLabel('步骤 ID'))
         title.addWidget(self.step_id, 1)
+        self.flow_button = QPushButton('编辑子步骤…')
+        self.flow_button.clicked.connect(self._edit_flow)
+        title.addWidget(self.flow_button)
         fields.addLayout(title)
         self.params = QTableWidget(0, 2)
         self.params.setHorizontalHeaderLabels(['参数', '值 · 双击编辑，留空移除'])
@@ -186,6 +193,7 @@ class TaskDesigner(QWidget):
     def _select(self, index):
         self._buttons(index)
         step = self.doc['steps'][index] if self.doc and 0 <= index < len(self.doc['steps']) else None
+        self.flow_button.setVisible(bool(step and step['type'] in ('parallel', 'branch', 'repeat', 'try')))
         with QSignalBlocker(self.step_id):
             self.step_id.setText(step['id'] if step else '')
         with QSignalBlocker(self.params):
@@ -204,6 +212,49 @@ class TaskDesigner(QWidget):
                 right = QTableWidgetItem(text)
                 right.setToolTip(text or ('输入 JSON' if key in JSON_KEYS else '双击设置此参数'))
                 self.params.setItem(row, 1, right)
+
+    def _edit_flow(self):
+        index = self.steps.currentRow()
+        if not self.doc or index < 0:
+            return
+        step = self.doc['steps'][index]
+        dialog = QDialog(self)
+        dialog.setWindowTitle('编辑子步骤 · ' + step['id'])
+        dialog.resize(720, 530)
+        layout = QVBoxLayout(dialog)
+        description = {
+            'parallel': 'branches 中每个列表独立执行。不同分支不能使用同一设备。',
+            'branch': '按 source、op、value 选择 then 或 else。只能引用此前已完成的步骤。',
+            'repeat': 'count 指定次数，steps 按顺序执行。失败立即停止。',
+            'try': 'steps 失败后进入 on_error，只能标记或保存日志快照。取消或超时不执行。',
+        }
+        layout.addWidget(QLabel(description[step['type']]))
+        editor = QPlainTextEdit(json.dumps(step.get('params', {}), ensure_ascii=False, indent=2))
+        layout.addWidget(editor)
+        status = QLabel()
+        status.setTextFormat(Qt.PlainText)
+        status.setWordWrap(True)
+        layout.addWidget(status)
+        buttons = QDialogButtonBox(QDialogButtonBox.Apply | QDialogButtonBox.Cancel)
+        def apply():
+            try:
+                draft = deepcopy(self.doc)
+                draft['steps'][index]['params'] = json.loads(editor.toPlainText())
+                validate_task(draft)
+            except (ValueError, TypeError, RecursionError) as exc:
+                status.setText(str(exc))
+                return
+            step['params'] = draft['steps'][index]['params']
+            self.errors = {token: error for token, error in self.errors.items() if token[0] != id(step)}
+            self._refresh(index)
+            self._write()
+            dialog.accept()
+        buttons.button(QDialogButtonBox.Apply).setText('检查并应用')
+        buttons.button(QDialogButtonBox.Apply).clicked.connect(apply)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        dialog.exec()
+        dialog.deleteLater()
 
     def _validate(self):
         if self.doc is None:
@@ -268,7 +319,17 @@ class TaskDesigner(QWidget):
         rows = self.doc['steps']
         ids = {step['id'] for step in rows}
         key = next(f'{kind}_{i}' for i in range(1, 202) if f'{kind}_{i}' not in ids)
-        rows.append(dict(id=key, type=kind, params=deepcopy(DEFAULTS.get(kind, {}))))
+        def mark(suffix):
+            return dict(id=key + '_' + suffix, type='mark', params={'text': suffix})
+        examples = {
+            'parallel': dict(branches=[[mark('a')], [mark('b')]]),
+            'repeat': dict(count=2, steps=[mark('item')]),
+            'try': dict(steps=[mark('work')], on_error=[dict(id=key + '_log', type='snapshot', params={'limit': 50})]),
+            'branch': {'source': (rows[-1]['id'] + '.text') if rows else '', 'op': 'eq', 'value': 'OK',
+                       'then': [mark('yes')], 'else': [mark('no')]},
+            'fail': dict(message='设备状态未达预期'),
+        }
+        rows.append(dict(id=key, type=kind, params=deepcopy(examples.get(kind, DEFAULTS.get(kind, {})))))
         self._refresh(len(rows) - 1)
         self._write()
 

@@ -31,12 +31,16 @@ def run(args):
             print(json.dumps(result, ensure_ascii=False, allow_nan=False))
             return 0 if result['status'] == 'passed' else 1
         document=load_task(args.file)
+        from aibox.core.task_flow import CONTROL, max_steps
+        info = dict(valid=True, name=document['name'], steps=len(document['steps']))
+        if any(s['type'] in CONTROL for s in document['steps']):
+            info['max_steps'] = max_steps(document['steps'])
         if args.task_action == 'preflight':
             from aibox.core.task_preflight import preflight
             preflight(document, Path(args.file).resolve().parent)
-            print(json.dumps(dict(valid=True, name=document['name'], steps=len(document['steps'])), ensure_ascii=False))
+            print(json.dumps(info, ensure_ascii=False))
             return 0
-        if args.task_action=='validate':print(json.dumps({'valid':True,'name':document['name'],'steps':len(document['steps'])},ensure_ascii=False));return 0
+        if args.task_action=='validate':print(json.dumps(info, ensure_ascii=False));return 0
         project=None;directory=args.log_dir
         if args.project:
             from aibox.core.workspace import Project

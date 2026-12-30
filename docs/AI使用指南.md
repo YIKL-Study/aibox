@@ -1,4 +1,29 @@
-# 通过 CLI 使用 aibox 4.4
+# 通过 CLI 使用 aibox 4.5
+
+## 4.5 · 多设备任务联动
+
+先在「自动化 → 任务编辑与进度」打开 `examples/tasks/flow-offline.json`。点「编辑子步骤」调整重复次数，预检后运行。CLI 可在示例所在目录的上两级执行以下命令。
+
+```sh
+aibox-cli task validate examples/tasks/flow-offline.json
+aibox-cli task preflight examples/tasks/flow-offline.json
+aibox-cli task run examples/tasks/flow-offline.json
+aibox-cli task preflight examples/tasks/multi-device.json
+```
+
+[设备验收任务](../examples/tasks/multi-device.json) 使用占位符。实际运行前核对端口、波特率、结束符、启动命令和仪器地址，按说明书确认读数单位和限值。等待 0.5 秒只是给第二个串口留出打开时间，严格同步应使用硬件握手。预检不访问硬件，不能保证仪器在线。
+
+每个步骤都使用独立的 `id`、`type` 和 `params`。子步骤可以使用串口、Modbus、BLE、SCPI（`debug` 的 `scpi` 操作）、标记、等待、断言和快照。
+
+| 类型 | 参数和结果 |
+|---|---|
+| `parallel` | `branches` 包含 2 至 8 组串行步骤，设备不可跨分支重复占用。全部完成后可读取 `pair.values.ready.expected_found`。分支间不共享中间结果 |
+| `repeat` | 按 `count` 重复 `steps` 1 至 100 次，`values` 保存最后一次结果 |
+| `branch` | 比较 `source` 与 `value`，按 `op` 选择 `then` 或可选的 `else`。支持 eq、ne、lt、le、gt、ge、contains。大小比较要求两端均为数字 |
+| `try` | `steps` 失败后执行 `on_error` 里的 mark、snapshot，保留原始错误并停止。取消或超时不执行异常动作 |
+| `fail` | 以 `message` 指定的原因终止，在分支中表达验收失败 |
+
+所有分支都参与预检。整份任务最多 200 个唯一 ID，控制块最多 4 层，不允许嵌套并行。预检返回的 `max_steps` 是展开后的执行上限，不能超过 1000。报告的 `children` 记录各次迭代和分支。任一并行分支失败时请求停止其余分支，设备已收到的指令无法撤回。
 
 ## 4.4 · 自定义设备面板
 

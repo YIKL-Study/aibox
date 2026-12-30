@@ -145,6 +145,9 @@ def _inspect(kind, p, root, cancel):
         number(p.get('seconds', 30), .05, 600, '离线检查秒数')
     elif kind == 'gdb':
         _file(root, p['elf'])
+    elif kind == 'debug' and p.get('operation') == 'scpi':
+        from aibox.core.debug_tools import validate_scpi
+        validate_scpi(**p.get('parameters', {}))
     elif kind in ('protocol', 'codec', 'debug', 'can', 'crash'):
         options = p.get('parameters', {})
         for name in ('path', 'template_path', 'dbc_path', 'elf'):
@@ -156,7 +159,8 @@ def preflight(document, base_dir, cancel=None):
     from aibox.core.automation import validate_task
     validate_task(document, allow_bindings=False)
     root = Path(base_dir).resolve()
-    for step in document['steps']:
+    from aibox.core.task_flow import leaves
+    for step in leaves(document['steps']):
         if cancel is not None and cancel.is_set():
             return  # TaskRunner.check records cancellation before dispatch.
         try:

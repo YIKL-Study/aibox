@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "name": "离线练习 · 并行、分支与循环",
+  "timeout_s": 15,
+  "steps": [
+    {
+      "id": "pair",
+      "type": "parallel",
+      "params": {
+        "branches": [
+          [
+            {
+              "id": "left",
+              "type": "mark",
+              "params": {
+                "text": "READY"
+              }
+            }
+          ],
+          [
+            {
+              "id": "settle",
+              "type": "wait",
+              "params": {
+                "seconds": 0.05
+              }
+            },
+            {
+              "id": "right",
+              "type": "mark",
+              "params": {
+                "text": "OK"
+              }
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "repeat_test",
+      "type": "repeat",
+      "params": {
+        "count": 3,
+        "steps": [
+          {
+            "id": "check",
+            "type": "assert",
+            "params": {
+              "source": "pair.values.left.text",
+              "op": "eq",
+              "value": "READY"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gate",
+      "type": "branch",
+      "params": {
+        "source": "pair.values.right.text",
+        "op": "eq",
+        "value": "OK",
+        "then": [
+          {
+            "id": "good",
+            "type": "mark",
+            "params": {
+              "text": "已就绪"
+            }
+          }
+        ],
+        "else": [
+          {
+            "id": "bad",
+            "type": "fail",
+            "params": {
+              "message": "设备未就绪"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "observe",
+      "type": "try",
+      "params": {
+        "steps": [
+          {
+            "id": "completed",
+            "type": "assert",
+            "params": {
+              "source": "repeat_test.iterations",
+              "op": "eq",
+              "value": 3
+            }
+          }
+        ],
+        "on_error": [
+          {
+            "id": "exception",
+            "type": "mark",
+            "params": {
+              "text": "检查未通过"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
