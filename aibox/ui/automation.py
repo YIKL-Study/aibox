@@ -213,13 +213,18 @@ class AutomationPage(TaskPage):
             passive = any(s['type'] == 'monitor' for s in document['steps']) and all(
                 s['type'] in ('monitor', 'mark', 'wait', 'assert', 'snapshot') for s in document['steps'])
             simulated = 'simulation' in document
+            if getattr(owner, 'reconnect', None) and owner.reconnect.active and not (linux_only or passive or simulated):
+                raise ValueError('请先取消串口重连')
+            self._ports = [] if simulated else [str(step['params']['port']) for step in _device_steps(document)
+                if step['type'] in ('serial', 'esp', 'modbus', 'flash') and step.get('params', {}).get('port')]
+            for port in set(self._ports):
+                conflict = owner.serial_conflict(port, allow_main=True)
+                if conflict:
+                    raise ValueError(conflict)
             if owner._reader is not None and not (linux_only or passive or simulated):
                 if self.resume.isChecked():self._resume={key:widget.currentText() for key,widget in (('port',owner.port_box),('baud',owner.baud_box),('data',owner.databits_box),('stop',owner.stopbits_box),('parity',owner.parity_box))}
                 owner.handle_close()
             base=self._base_dir()
-            self._ports=[str(step.get('params',{}).get('port')) for step in document['steps'] if step['type'] in ('serial','esp','modbus','flash') and step.get('params',{}).get('port')]
-            if simulated:
-                self._ports = []
             self._runner=self.runner_factory(owner._log_dir,base,recorder=owner._timeline,writer=owner._writer,cancel=self._cancel,on_step=self.step_arrived.emit)
             self._preview = False
             report=self.report_path.text().strip() or None;self.output.clear();self.last_report=None

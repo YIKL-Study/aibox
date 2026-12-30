@@ -684,6 +684,8 @@ class ToolboxShell(QWidget):
             port = owner._connected_port or owner.port_box.currentText()
             baud = owner._connected_baud or owner.baud_box.currentText()
             serial = (f'串口 {port} @ {baud}', 'ok')
+        elif getattr(owner, 'reconnect', None) and owner.reconnect.active:
+            serial = (f'串口 {owner.reconnect.port} 等待重连', 'warn')
         else:
             serial = ('串口未连接', '')
         forward = ('透传关闭', '')

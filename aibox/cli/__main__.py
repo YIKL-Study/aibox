@@ -108,7 +108,7 @@ def main(argv=None, *, prog='aibox'):
     p_mark.add_argument("--log-dir", default=default_logs(), help="日志目录（可覆盖默认位置）")
 
     # where 子命令：读取运行时发现文件，输出工具/日志目录与连接状态（批20）
-    p_where = sub.add_parser("where", help="定位正在运行的工具实例与日志目录（JSON）")
+    p_where = sub.add_parser("where", help="查看运行实例、日志目录、串口占用和共享状态（JSON）")
 
     # ctrl 子命令：遥控 GUI 的串口开关/状态（批23，经命令桥，GUI 在运行时可用）
     p_ctrl = sub.add_parser("ctrl",
@@ -311,9 +311,9 @@ def _serial_command(args):
 
     if args.command == "where":
         # 运行时发现（批21 多实例安全）：AI 第一步跑它拿 log_dir 数组，后续 read --log-dir <任一目录>
-        from aibox.core.runtime_info import list_runtime
+        from aibox.core.runtime_info import list_runtime, serial_owners
 
-        infos = list_runtime()
+        infos = [dict(item, serial_owners=serial_owners(item)) for item in list_runtime()]
         if not infos:
             print("未发现运行中的工具实例（%APPDATA%/aibox/ 下无存活实例）："
                   "请先打开软件（aibox-ui 或 exe）", file=sys.stderr)

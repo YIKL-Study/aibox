@@ -76,16 +76,19 @@ def _port(value):
 
 
 def device_owners(log_dir=None, project=None):
-    from aibox.core.runtime_info import list_runtime
+    from aibox.core.runtime_info import list_runtime, serial_owners
     result = []
     for item in list_runtime(cleanup=False):
         if log_dir and _scope(item.get('log_dir')) != _scope(log_dir):
             continue
         if project and _scope(item.get('project_path')) != _scope(project):
             continue
-        if item.get('connected'):
-            result.append(dict(pid=item['pid'], port=_port(item.get('port')),
-                               baud=item.get('baud'), connected=True))
+        for row in serial_owners(item):
+            device = dict(pid=item['pid'], port=_port(row['port']), baud=row['baud'],
+                          connected=row['state'] == 'connected')
+            if row['owner'] != 'main' or row['state'] != 'connected' or row['observers']:
+                device.update(owner=row['owner'], state=row['state'], observers=row['observers'])
+            result.append(device)
     return result
 
 

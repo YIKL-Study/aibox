@@ -96,15 +96,24 @@ def write_runtime(log_dir, install_dir=None, port=None, baud=None, connected=Fal
     return path
 
 
-def update_runtime_connection(port, baud, connected, closing=False):
+def update_runtime_connection(port, baud, connected, closing=False, *, serial_lanes=None,
+                              close_failed=False, serial_boot=False, serial_reconnect=None):
     """只更新本实例分片中的连接状态字段；文件不存在则跳过（多实例安全：不动别人）"""
     path = _runtime_path()
     if not path.exists():
         return
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return
         data["port"], data["baud"], data["connected"] = port, baud, connected
         data["closing"] = closing
+        data["close_failed"] = close_failed
+        data["serial_boot"] = serial_boot
+        if serial_lanes is not None:
+            data["serial_lanes"] = serial_lanes
+        if serial_reconnect is not None:
+            data["serial_reconnect"] = serial_reconnect
         data["updated_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         _replace_runtime_data(path, data)
     except (json.JSONDecodeError, OSError):
@@ -174,12 +183,87 @@ def same_serial_port(left, right):
     return bool(key) and key == _serial_key(right)
 
 
+SERIAL_OWNER_NAMES = {
+    'main': '数据收发', 'boot': '串口 Boot 烧录', 'dual_a': '双串口 A', 'dual_b': '双串口 B',
+    'modbus': 'Modbus RTU', 'esp': 'ESP 烧录', 'automation': '自动化任务', 'production': '逐台测试',
+}
+SERIAL_STATE_NAMES = {
+    'opening': '正在打开', 'connected': '已连接', 'closing': '正在释放', 'close_failed': '释放失败',
+    'running': '执行中', 'reserved': '已预留', 'waiting': '等待重连', 'reconnecting': '正在重连',
+}
+
+
+def serial_owners(instance):
+    """Normalize a single live GUI snapshot. Observers never claim a second handle."""
+    rows = []
+
+    def add(owner, port, state, baud=None):
+        if isinstance(port, str) and port.strip():
+            rows.append(dict(pid=instance.get('pid'), owner=owner, port=port.strip(),
+                             state=state, baud=baud, observers=[]))
+
+    if instance.get('closing'):
+        state = 'close_failed' if instance.get('close_failed') else 'closing'
+        add('main', instance.get('port'), state, instance.get('baud'))
+    elif instance.get('connected'):
+        boot = instance.get('serial_boot')
+        add('boot' if boot else 'main', instance.get('port'),
+            'running' if boot else 'connected', instance.get('baud'))
+    else:
+        recovery = instance.get('serial_reconnect')
+        if isinstance(recovery, dict) and recovery.get('active'):
+            state = recovery.get('state')
+            status = ('closing' if state == 'cancelling' else 'close_failed' if state == 'close_failed'
+                      else 'reconnecting' if state == 'reconnecting' else 'waiting')
+            add('main', recovery.get('port'), status, recovery.get('baud'))
+            candidate = recovery.get('candidate')
+            if candidate and not same_serial_port(candidate, recovery.get('port')):
+                add('main', candidate, status, recovery.get('baud'))
+
+    lanes = instance.get('serial_lanes')
+    for lane in lanes if isinstance(lanes, list) else ():
+        if not isinstance(lane, dict) or lane.get('owner') not in ('dual_a', 'dual_b'):
+            continue
+        if lane.get('shared'):
+            for row in rows:
+                if row['owner'] in ('main', 'boot') and same_serial_port(row['port'], lane.get('port')):
+                    row['observers'].append(lane['owner'])
+        else:
+            state = lane.get('state')
+            add(lane['owner'], lane.get('port'), state if state in (
+                'connected', 'opening', 'closing', 'close_failed') else 'reserved', lane.get('baud'))
+
+    modbus = instance.get('modbus')
+    if isinstance(modbus, dict) and modbus.get('mode') == 'rtu' and (modbus.get('connected') or modbus.get('reserved')):
+        add('modbus', modbus.get('port'), 'connected' if modbus.get('connected') else 'opening', modbus.get('baud'))
+    esp = instance.get('esp')
+    if isinstance(esp, dict) and esp.get('active'):
+        add('esp', esp.get('port'), 'running')
+    task = instance.get('automation')
+    if isinstance(task, dict) and task.get('active') and isinstance(task.get('ports'), list):
+        for port in task['ports']:
+            if isinstance(port, str) and not any(same_serial_port(row['port'], port) for row in rows):
+                add('production' if task.get('production') else 'automation', port, 'reserved')
+    return rows
+
+
+def serial_conflict(row):
+    return (f"{row['port']} 已在 aibox 中打开或预留，"
+            f"{SERIAL_OWNER_NAMES[row['owner']]} · {SERIAL_STATE_NAMES[row['state']]} "
+            f"（PID {row['pid']}）")
+
+
 def select_gui_bridge(action, port=None, pid=None, *, owner_only=False):
     """Resolve one GUI before any I/O. Only an unowned send can use direct serial."""
     instances = list_runtime()
-    owners = [item for item in instances
-              if (item.get('connected') or item.get('closing'))
-              and same_serial_port(item.get('port'), port)]
+    owners = []
+    for item in instances:
+        matches = [row for row in serial_owners(item) if same_serial_port(row['port'], port)]
+        if matches:
+            owners.append(item)
+        for row in matches:
+            if action != 'status' and row['owner'] != 'main':
+                raise ValueError(serial_conflict(row) + '，请在对应页面操作')
     if pid is not None:
         selected = next((item for item in instances if item.get('pid') == pid), None)
         if selected is None:
@@ -202,30 +286,22 @@ def select_gui_bridge(action, port=None, pid=None, *, owner_only=False):
     bridge_port = selected.get('bridge_port')
     if type(bridge_port) is not int or not 1 <= bridge_port <= 65535:
         raise ValueError(f"GUI PID={selected.get('pid')} 没有可用的命令桥")
-    if port and selected.get('connected') and not same_serial_port(selected.get('port'), port):
+    if port and selected.get('connected') and not same_serial_port(selected.get('port'), port) and not (
+            action == 'status' and selected in owners):
         raise ValueError(f"GUI 正在使用 {selected.get('port')}，与请求的 {port} 不一致")
     if action in ('send', 'open') and selected.get('closing'):
         raise ValueError(f"GUI PID={selected.get('pid')} 正在关闭串口，请等待释放")
+    recovery = selected.get('serial_reconnect')
+    if action in ('send', 'open') and isinstance(recovery, dict) and recovery.get('active'):
+        raise ValueError(f"GUI PID={selected.get('pid')} 正在重连，请先核对设备")
     return selected
 
 
 def serial_port_in_use(port):
     """查询其他存活 GUI 实例声明的串口占用，实际打开仍依赖 OS 独占。"""
-    for instance in list_runtime():
-        if instance.get('pid') == os.getpid():
-            continue
-        if (instance.get('connected') or instance.get('closing')) and same_serial_port(instance.get('port'), port):
-            return True
-        modbus = instance.get('modbus', {})
-        if isinstance(modbus, dict) and modbus.get('mode') == 'rtu' and (modbus.get('connected') or modbus.get('reserved')) and same_serial_port(modbus.get('port'), port):
-            return True
-        esp = instance.get('esp', {})
-        if isinstance(esp, dict) and esp.get('active') and same_serial_port(esp.get('port'), port):
-            return True
-        automation = instance.get('automation', {})
-        if isinstance(automation, dict) and automation.get('active') and any(same_serial_port(value, port) for value in automation.get('ports',[])):
-            return True
-    return False
+    return any(same_serial_port(row['port'], port)
+               for instance in list_runtime() if instance.get('pid') != os.getpid()
+               for row in serial_owners(instance))
 
 
 def update_runtime_esp(state):

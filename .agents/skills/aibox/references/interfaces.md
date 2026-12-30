@@ -111,6 +111,15 @@ python -m aibox activity export --log-dir "/actual/log/dir" --job-id JOB_ID --ou
 
 `where` returns an instance array. A nonzero exit can mean no GUI is running. Choose the window by project and port. Use `ctrl status --pid PID` or session `gui_control` with the actual process ID. For multiple windows, supply `--pid` unless a unique connected port identifies the intended window. Check older builds with `--help`. `read` defaults to today's log files, so select `--date YYYYMMDD` for historical evidence. Avoid `--follow` for normal bounded analysis.
 
+## Serial ownership and recovery
+
+In 4.1+, inspect `where` or the instances in `devices_list`. Confirm the actual GUI with `ctrl status --pid PID`. Query a particular port with `ctrl status --pid PID --port COM3`, substituting the real values. Older GUIs may only report their main port. These records cover aibox GUI reservations, so an absent entry does not guarantee that the OS will allow opening a port.
+
+- Read each `serial_owners` entry's `pid`, `port`, `baud`, `owner`, `state` and `observers`. For `owner=main` and `state=connected`, use the existing CLI bridge for the selected GUI. A lane listed under `observers` is passive. Removing a viewer only requires `解除共享` in that lane.
+- An owner of `dual_a` or `dual_b` is an independent port. Use its GUI controls for I/O or release. Leave `boot`, `modbus`, `esp`, `automation` and `production` reservations alone. Do not retry directly, reroute to another window or force-close a device.
+- For an opening, closing, failed release or active `serial_reconnect`, stop sending. Auto-reconnect is an opt-in GUI setting for the main connection. It uses a unique USB VID, PID and serial number. After recovery the port number can change. Recheck the actual port, PID and baud. Do not replay previous commands or resume tasks on the evidence of a reconnect alone.
+- `ctrl close` cancels a pending recovery or closes the live main connection. Use it only when authorized for either outcome. A confirmed release is required before opening that port for an exclusive task.
+
 ## CLI actions (only within the requested target/scope)
 
 ```bash

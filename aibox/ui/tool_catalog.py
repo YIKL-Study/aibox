@@ -14,8 +14,8 @@ class Route:
 
 
 ROUTES = [
-    Route('serial','serial','数据收发','serial',keywords='UART COM tty HEX 发送 接收 筛选 过滤 屏蔽'),
-    Route('dual_serial','dual_serial','双串口同屏','serial',keywords='UART COM tty 并排 同屏 双路'),
+    Route('serial','serial','数据收发','serial',keywords='UART COM tty HEX 发送 接收 筛选 过滤 屏蔽 串口占用 自动重连'),
+    Route('dual_serial','dual_serial','双串口同屏','serial',keywords='UART COM tty 并排 同屏 双路 共享 只读 监听'),
     Route('plot','plot','数据曲线','serial',keywords='波形 数值 绘图'),
     Route('forward','forward','网络透传','serial',keywords='串口 TCP UDP 虚拟机 AI 双向转发'),
     Route('serial_options','serial_options','高级选项','serial',keywords='数据位 停止位 校验 定时 快捷 历史 字号 DTR RTS'),

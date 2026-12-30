@@ -102,6 +102,8 @@ class WorkspaceMixin:
         return settings
 
     def _workspace_busy(self):
+        if self.reconnect.active:
+            return True
         if self.shared_connections.links or self.shared_connections.action.active:
             return True
         if self.reports_page.active or self.dual_serial_page.active or self.simulator_page.active:return True

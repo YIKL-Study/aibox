@@ -12,7 +12,7 @@ PROJECT_KEYS = {'port', 'baud', 'serial_params', 'alert_rules', 'clean', 'quick_
 PROJECT_UI = {'crlf', 'checksum', 'send_mode', 'at_mode', 'alert_popup', 'popup_debounce', 'popup_trigger',
               'forward_mode', 'forward_addr', 'assist_mode', 'assist_addr', 'assist_hex', 'plot_pattern',
               'frame_enable', 'frame_header', 'frame_len_off', 'frame_len_size', 'frame_crc', 'frame_fields',
-              'filter_mode', 'filter_include', 'filter_exclude'}
+              'filter_mode', 'filter_include', 'filter_exclude', 'auto_reconnect'}
 
 
 class MemoryStore:
@@ -72,7 +72,8 @@ def validate_settings(settings):
     for key in filter_lists:
         if key in ui and (not isinstance(ui[key], list) or not all(isinstance(term, str) for term in ui[key])):
             raise ValueError('%s 必须为文本数组' % key)
-    for key in PROJECT_UI - {'at_mode', 'alert_popup', 'assist_hex', 'frame_enable'} - set(int_fields) - filter_lists:
+    bool_fields = {'at_mode', 'alert_popup', 'assist_hex', 'frame_enable', 'auto_reconnect'}
+    for key in PROJECT_UI - bool_fields - set(int_fields) - filter_lists:
         if key in ui and not isinstance(ui[key], str):
             raise ValueError('%s 必须为文本' % key)
     choices = {
@@ -84,7 +85,7 @@ def validate_settings(settings):
     for key, options in choices.items():
         if key in ui and ui[key] not in options:
             raise ValueError('%s 选项不受支持' % key)
-    for key in ('at_mode', 'alert_popup', 'assist_hex', 'frame_enable'):
+    for key in bool_fields:
         if key in ui and not (isinstance(ui[key], bool) or type(ui[key]) is int and ui[key] in (0, 1)):
             raise ValueError('%s 须为布尔值' % key)
     for key, options in {'databits': ('7', '8'), 'stopbits': ('1', '1.5', '2'), 'parity': ('None', 'Even', 'Odd')}.items():

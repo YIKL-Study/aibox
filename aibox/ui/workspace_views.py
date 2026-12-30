@@ -53,9 +53,16 @@ class SerialForwardPage(QWidget):
 
     def refresh(self):
         owner=self.owner
-        self.connection.setText(f"{owner.port_box.currentText() or '未选择端口'}  ·  {owner.baud_box.currentText()} baud")
-        self.serial_status.show_value('已连接' if owner._sender else '未连接', 'ok' if owner._sender else 'muted')
-        self.toggle.setText('关闭串口' if owner._sender else '打开串口')
+        recovery = getattr(owner, 'reconnect', None)
+        port = owner._connected_port or owner._closing_port or owner.port_box.currentText()
+        baud = owner._connected_baud or owner._closing_baud or owner.baud_box.currentText()
+        self.connection.setText(f"{port or '未选择端口'}  ·  {baud} baud")
+        if recovery and recovery.active:
+            self.serial_status.show_value('等待释放' if recovery.locked else '等待重连', 'warn')
+            self.toggle.setText('取消重连')
+        else:
+            self.serial_status.show_value('已连接' if owner._sender else '未连接', 'ok' if owner._sender else 'muted')
+            self.toggle.setText('关闭串口' if owner._sender else '打开串口')
         self.toggle.setEnabled(owner.open_btn.isEnabled())
         forward=owner._fwd
         if forward:

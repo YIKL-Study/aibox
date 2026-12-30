@@ -1,16 +1,16 @@
 # aibox
 
-> YYYLLL嵌入式 · V4.0.2 · Python + PySide6 · Windows / Linux
+> YYYLLL嵌入式 · V4.1.0 · Python + PySide6 · Windows / Linux
 
 aibox 汇集串口、蓝牙、网络、固件烧录、协议分析、开发板终端和工程计算。通过图形界面手动操作，或让有本机命令执行权限的 AI 使用 `aibox-cli`。无需模型 API。
 
 ## 安装与启动
 
-首次使用可以按[源码运行步骤](#从源码运行与开发)启动。预编译包发布后可在 [Releases](https://github.com/YIKL-Study/aibox/releases) 下载并核对校验文件。下列文件名以 4.0.2 为例。
+首次使用可以按[源码运行步骤](#从源码运行与开发)启动。预编译包发布后可在 [Releases](https://github.com/YIKL-Study/aibox/releases) 下载并核对校验文件。下列文件名以 4.1.0 为例。
 
-- **Windows 离线安装版**。运行 `aibox-Setup-4.0.2-Windows-x64.exe`，默认安装到 `%LOCALAPPDATA%\Programs\aibox`，可选桌面快捷方式和用户 PATH。安装包内置运行依赖、当前使用指南、示例和 4.0.2 aibox Skill，无需下载服务器。安装后在新终端运行 `aibox-cli --version`。
-- **Windows 便携版**。完整解压 `aibox-4.0.2-Windows.zip`，双击 `aibox.exe`，或在解压目录执行 `.\aibox-cli.exe --help`。
-- **Linux 便携版**。解压 `aibox-4.0.2-Linux.tar.gz`，进入 aibox 目录运行 `./aibox` 或 `./aibox-cli --help`。GUI 需要图形环境及 Qt 系统库。
+- **Windows 离线安装版**。运行 `aibox-Setup-4.1.0-Windows-x64.exe`，默认安装到 `%LOCALAPPDATA%\Programs\aibox`，可选桌面快捷方式和用户 PATH。安装包内置运行依赖、当前使用指南、示例和 4.1.0 aibox Skill，无需下载服务器。安装后在新终端运行 `aibox-cli --version`。
+- **Windows 便携版**。完整解压 `aibox-4.1.0-Windows.zip`，双击 `aibox.exe`，或在解压目录执行 `.\aibox-cli.exe --help`。
+- **Linux 便携版**。解压 `aibox-4.1.0-Linux.tar.gz`，进入 aibox 目录运行 `./aibox` 或 `./aibox-cli --help`。GUI 需要图形环境及 Qt 系统库。
 
 安装版全局配置在 `%APPDATA%\aibox\config.json`，默认日志在 `%LOCALAPPDATA%\aibox\logs`。便携版与源码版沿用工作目录的 `config.json` 和 `logs`。工程的独立日志路径及显式 `--log-dir` 仍有效。换用安装版时请保留原便携目录，按需用工程菜单导入配置。覆盖安装或卸载前先关闭窗口，用 `aibox-cli session list` 查看会话并用 `session stop ID` 结束自己的会话。卸载保留用户配置和日志。
 
@@ -32,6 +32,14 @@ aibox-cli session guide task
 一般操作直接使用原命令。持续 BLE 通知、SSH 终端、GDB 调试、指定 GUI 进程和后台任务通过 `session start` 创建会话，再用 `session call ID 操作名` 调用。参数支持 `--args`、`--file` 和 `--stdin`。每个会话由本机独立进程持有，结束时运行 `session stop ID`。无需单独启动网络服务。示例与回包断言见 [AI 使用指南](docs/AI使用指南.md)。
 
 ## 常用入口
+
+### 4.1.0 · 串口共享、占用和自动重连
+
+1. 在「串口 → 数据收发」打开 COM3。在「双串口同屏」的 A 栏选 COM3，点「共享查看」。从这时起可以看到主连接的 RX 和 TX。B 栏可以同时独立打开 COM4。点「解除共享」后 COM3 照常工作。
+2. 点「串口占用」查看本机各 aibox 窗口的端口、使用位置、状态、波特率、只读共享者和 PID。选中本窗口的记录可直接前往对应页面。命令行用 `aibox-cli where` 和 `aibox-cli ctrl status --pid PID` 查看。
+3. 需要在拔插后恢复监听时，在「数据收发」勾选「自动重连」。只有能按 USB VID、PID 和序列号唯一识别的原设备才会重连，端口号可以变化。默认关闭，重连不会重发指令，也不会恢复定时发送、透传或烧录。详见[实操教程](docs/quickstart.md)。
+
+### 其他常用操作
 
 **外观与彩色数据**　右上角可选跟随系统、浅色或深色。左上角按钮可收起导航，按 Ctrl+K 搜索工具。「概览」显示主串口最近 60 秒的收发速率。打开「串口 → 数据收发」可切换「彩色数据」，查看字段、数值、单位和 HEX 分组。没有接设备时，可在「串口 → 数据曲线」点击「示例波形」，移动鼠标查看三路模拟电压。
 
@@ -73,7 +81,7 @@ python -m aibox simulate run uart.json --task examples/simulator/check-at.json
 | 和 AI 一起使用已连接的设备 | AI 工作台 → 共享连接 | 查看 `aibox-cli session call ID connections`，绑定目标后从窗口打开独立 SSH 终端，或复用蓝牙与 GDB。 |
 | 看 MCU 日志、发 AT 指令或 HEX | 串口 → 数据收发 | 给模块发 `AT`，查它为什么没回复 |
 | 没有板卡，想重现现场回复 | 串口 → 虚拟设备 | 导入 JSONL，核对请求和回复，用已有任务检查错误版本、分包或超时 |
-| 对照两路串口收发 | 串口 → 双串口同屏 | 独立选择 A/B 端口和波特率，用共同的毫秒时间基准查看收发。 |
+| 对照两路串口收发 | 串口 → 双串口同屏 | A/B 可独立收发，也可只读共享主串口，两栏使用同一计时起点。 |
 | 定位外部 IDE 输出的固件 | AI 工作台 → STM32 → 外部产物跟踪 | 选择 Keil/CubeIDE 输出目录，查看稳定产物的更新时间、大小和 SHA256，将所选文件带入烧录或 ELF 调试。 |
 | 像 MobaXterm 一样操作开发板终端 | AI 工作台 → Linux → 串口终端 | 登录 Linux，使用 Tab、方向键、Ctrl+C、vi/top |
 | 通过网络管理 Linux 开发板 | AI 工作台 → Linux | SSH 登录、传程序、运行命令、跟随日志和采集系统信息 |
@@ -134,8 +142,8 @@ Windows / Linux 分别原生构建，输出目录 `dist/aibox/`，其中包含 G
 ```powershell
 python -m tools.check_bundle dist/aibox --output package-check.json
 python -m tools.package_bundle dist/aibox --output artifacts
-python -m tools.build_installer artifacts/aibox-4.0.2-Windows.zip --output artifacts
-python -m tools.check_installer artifacts/aibox-Setup-4.0.2-Windows-x64.exe --output artifacts/installer-check.json
+python -m tools.build_installer artifacts/aibox-4.1.0-Windows.zip --output artifacts
+python -m tools.check_installer artifacts/aibox-Setup-4.1.0-Windows-x64.exe --output artifacts/installer-check.json
 ```
 
 最后一条命令在临时目录验证安装、覆盖安装、成品运行、卸载和数据保留，跳过快捷方式、注册表登记与 PATH 写入。构建工具与编译环境不随安装包分发。

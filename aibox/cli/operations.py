@@ -109,8 +109,9 @@ def registry(service=None):
         """List serial ports and running GUIs, including their project/device ownership. Does not scan BLE."""
         def action():
             from serial.tools.list_ports import comports
-            from aibox.core.runtime_info import list_runtime
-            return dict(serial_ports=[dict(port=p.device,description=p.description,hwid=p.hwid) for p in comports()],instances=list_runtime())
+            from aibox.core.runtime_info import list_runtime, serial_owners
+            return dict(serial_ports=[dict(port=p.device,description=p.description,hwid=p.hwid) for p in comports()],
+                        instances=[dict(item, serial_owners=serial_owners(item)) for item in list_runtime()])
         return call(action)
 
     @command

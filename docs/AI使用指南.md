@@ -1,4 +1,4 @@
-# 通过 CLI 使用 aibox 4.0
+# 通过 CLI 使用 aibox 4.1
 
 ## 3.6 · 协作记录与调试上下文
 
@@ -91,6 +91,28 @@ aibox-cli diagnose replay --input capture.log --request ping --reply pong --out 
   {"id":"watch","type":"monitor","params":{"seconds":300,"silence":30,"boot":"BOOT"}}
 ]}
 ```
+
+## 4.1 · 串口占用和重连
+
+先运行 `aibox-cli where`，从返回的窗口数组核对工程、日志目录和 PID。下例的 PID 和 COM3 需要换成本机实值，查询不会打开串口。
+
+```powershell
+aibox-cli where
+aibox-cli ctrl status --pid 1234
+aibox-cli ctrl status --pid 1234 --port COM3
+```
+
+`where`、会话操作 `devices_list` 的实例以及 `ctrl status` 返回 `serial_owners`。每条记录包含 `pid`、`port`、`baud`、`owner`、`state` 和 `observers`。旧版 GUI 可能只提供部分信息。
+
+| 看到的状态 | 应如何操作 |
+| --- | --- |
+| `owner=main`、`state=connected` | 按已核对的 PID、端口和参数复用主连接。若 `observers` 含 `dual_a` 或 `dual_b`，同屏在只读查看，不需要先关闭 |
+| `owner=dual_a` 或 `dual_b` | 该栏独立持有端口。CLI 可以查状态，不能向独立栏代发或代关 |
+| `owner=boot`、`modbus`、`esp`、`automation`、`production` | 设备正由相应操作持有或预留，等待完成并重新核对。不要直接打开端口绕过占用 |
+| `opening`、`closing`、`close_failed` | 驱动没有确认就绪或释放，停止发送，检查对应页面 |
+| `waiting`、`reconnecting` | 主连接在找回原设备。先等重连结束，再运行 `where` 确认新端口。结果不明的指令不要自动重发 |
+
+`serial_reconnect` 给出开关、状态、尝试次数和候选端口，不含用于重连的 USB 序列号。开关在「串口 → 数据收发」中，默认关闭。重连只能恢复原设备的主连接与只读视图。用户要求停止等待时可执行 `aibox-cli ctrl close --pid 1234 --port COM3`。如果此时已经连上，该命令会关闭主连接，请先核对授权和当前状态。要停止同屏观察，点「解除共享」即可。
 
 ## 4.0.2 · 烧录器检测
 

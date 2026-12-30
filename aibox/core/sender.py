@@ -12,9 +12,10 @@ import threading
 class Sender:
     """串口发送器（串口对象与写入器可注入，便于测试）"""
 
-    def __init__(self, port_obj, writer=None):
+    def __init__(self, port_obj, writer=None, *, feed=None):
         self._port = port_obj
         self._writer = writer
+        self._feed = feed
         self._write_lock = threading.Lock()
         self._invalidated = False
 
@@ -73,6 +74,10 @@ class Sender:
                     raise RuntimeError("发送已取消，驱动返回较晚；结果不确定，未自动重试")
                 if written != len(data):
                     raise IOError("串口写入不完整：%s/%d 字节，未自动重试" % (written, len(data)))
+                # Publish only confirmed bytes. Terminal keystrokes opt out of
+                # both TX logging and passive views, including local passwords.
+                if self._feed is not None and log_text is not False:
+                    self._feed.publish("TX", data)
                 if self._writer is not None and log_text is not False:
                     self._writer.push("TX", log_text)
             except Exception as exc:

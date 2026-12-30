@@ -115,10 +115,15 @@ class ESPPage(TaskPage):
             options = self.options()
             build_commands(action, **options)
             owner = self.owner
+            if owner.reconnect.active:
+                raise ValueError('请先取消串口重连')
             if owner._workspace_switching or owner._flash_busy or owner.modbus_page.owns_serial or owner._automation_active():
                 raise ValueError('请先结束烧录、工程切换或断开 Modbus RTU')
             if owner._bridge is not None and owner._bridge._lock.locked():
                 raise ValueError('AI 命令桥正在处理请求')
+            conflict = owner.serial_conflict(options['port'], allow_main=True)
+            if conflict:
+                raise ValueError(conflict)
             self._resume = None
             if owner._reader is not None:
                 if self.resume.isChecked():

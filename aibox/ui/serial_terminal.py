@@ -190,9 +190,18 @@ class SerialTerminalPage(QWidget):
         connected=self.owner._sender is not None;closing=self.owner._serial_closing is not None;locked=self.owner._automation_active() or self.owner._flash_busy or self.owner.modbus_page.owns_serial or self.owner.esp_page.active
         if self.isVisible():
             self.totals.update_counts(self.owner._rx_bytes, self.owner._tx_bytes)
-        if self._control_state == (connected, closing, locked):
+        recovery = self.owner.reconnect
+        state = (connected, closing, locked, recovery.active, recovery.locked)
+        if self._control_state == state:
             return
-        self._control_state = (connected, closing, locked)
+        self._control_state = state
+        if recovery.active:
+            self.state.show_value('等待释放' if recovery.locked else '等待重连', 'warn')
+            self.connect_button.setText('取消重连')
+            self.connect_button.setEnabled(not recovery.locked)
+            for editor in self.parameters:
+                editor.setEnabled(False)
+            return
         if closing:
             self.state.show_value('关闭中', 'warn')
         elif locked:

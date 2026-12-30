@@ -85,7 +85,10 @@ from aibox.ui.diagnostics import DiagnosticsPage
 from aibox.ui.stm32_tools import STM32ToolsPage
 from aibox.ui.linux_workbench import LinuxWorkbenchPage
 from aibox.ui.dual_serial import DualSerialPage
+from aibox.core.serial_monitor import SerialFeed
 from aibox.ui.serial_terminal import SerialTerminalPage
+from aibox.ui.serial_ownership import SerialOwnershipMixin
+from aibox.ui.serial_reconnect import SerialReconnect
 from aibox.ui.device_profiles import DeviceProfilesPage
 from aibox.ui.gc_guard import install_gui_gc
 from aibox.core.protocol_recording import network_observer
@@ -94,7 +97,7 @@ from aibox.ui.timeline import TimelinePage
 from aibox.ui.automation import AutomationPage
 
 
-class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
+class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWindow):
     """串口调试主窗口（串口打开函数与写入器可注入，便于测试）"""
 
     # 断连信号：读取线程 → 主线程（Qt 自动跨线程排队投递）
@@ -106,7 +109,7 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
     _task_done = Signal(str, object, str)   # (任务类型, 结果, 错误文本)
     _task_progress = Signal(str, int)       # (任务类型, 进度 0-100)
     # 批14：网络转发来数据（后台 socket 线程 → 主线程排队投递）
-    _net_to_serial = Signal(bytes)
+    _net_to_serial = Signal(bytes, object)
     # 批15：网络助手收到的数据（后台 socket 线程 → 主线程排队投递）
     _assist_data = Signal(bytes)
     # 批23：AI 命令桥请求打开/关闭串口（含端口/波特率覆盖参数，主线程应用）
@@ -129,9 +132,12 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
         self._sender = None
         self._connected_port = None
         self._connected_baud = None
+        self._serial_feed = None
         self._tx_queue = None
         self._tx_pending = 0
         self._serial_closing = None
+        self._closing_port = self._closing_baud = None
+        self._serial_close_failed = False
         self._serial_released = threading.Event(); self._serial_released.set()
         self._tx_done.connect(self._on_tx_done, Qt.QueuedConnection)
         self._serial_closed.connect(self._on_serial_closed, Qt.QueuedConnection)
@@ -185,6 +191,7 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
         self._log_dir = str(self._global_log_dir)
 
         self._build_ui()
+        self.reconnect = SerialReconnect(self)
         # 批12 功能①：曲线数据模型与运行状态（规则变更/启停由按钮 handler 管理）
         self._plot_model = PlotModel()
         self.plot_view.set_model(self._plot_model)
@@ -225,6 +232,7 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
         self._load_history()
         self._setup_workspace_actions()
         self._apply_theme()
+        self._publish_serial_state()
 
     def _build_ui(self):
         """注册现有工具页面，导航和首页由独立容器管理。"""
@@ -257,7 +265,7 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
             ("linux", "Linux 工作台", "开发调试", "SSH 终端、SFTP 文件、远程命令与日志、系统诊断和部署任务。", self._build_linux_page),
             ("forward", "串口网络透传", "串口", "主机串口与虚拟机 TCP/UDP 双向转发。", self._build_forward_page),
             ("reports", "历史报告", "自动化调试", "查看当前工程已生成的任务与逐台报告。", self._build_reports_page),
-            ("dual_serial", "双串口同屏", "串口", "两路独立收发，共享毫秒时间基准。", self._build_dual_serial_page),
+            ("dual_serial", "双串口同屏", "串口", "独立收发或只读共享主串口，两栏使用同一计时起点。", self._build_dual_serial_page),
             ("serial_options", "串口高级选项", "串口", "串口参数、发送校验、定时发送及日志字号。", lambda: self.serial_options_page),
             ("simulator", "虚拟串口设备", "串口", "从录制生成模拟任务，离线试发、分包、超时与断线测试。", self._build_simulator_page),
             ("connections", "共享连接", "AI 工作台", "复用本机 CLI 会话中的 BLE、SSH、GDB 连接。", self._build_connections_page),
@@ -395,6 +403,9 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
             development.build.active or (development.gdb.active and development.gdb.shared_link is None)))
 
     def _flash_blocked(self):
+        if self.reconnect.active:
+            self.statusBar().showMessage('请先取消串口重连')
+            return True
         if self.stm32_page.gdb.active:
             self.statusBar().showMessage('请先结束 GDB 调试，再检测或烧录')
             return True
@@ -583,6 +594,9 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
         button：任务期间禁用的任务按钮；on_done：主线程完成回调（可选）。
         """
         self._flash_busy = True
+        if kind == 'detect':
+            self._flash_serial_boot = False
+        self._publish_serial_state()
         detecting = kind == 'detect'
         self.flash_state.show_value('检测中' if detecting else '烧录中', 'accent')
         self.flash_progress.setVisible(not detecting)
@@ -608,7 +622,11 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
     def _set_serial_controls_locked(self, locked):
         """互斥锁定：检测/烧录期间禁用串口页开关与烧录页入口，防止并发冲突"""
         locked = locked or self._serial_closing is not None or self.modbus_page.owns_serial or self.esp_page.active or self._automation_active()
-        self.open_btn.setEnabled(not locked)
+        recovery = getattr(self, 'reconnect', None)
+        self.open_btn.setEnabled(not locked and not (recovery and recovery.locked))
+        editable = not locked and self._sender is None and not (recovery and recovery.active)
+        for widget in (self.port_box, self.baud_box, self.databits_box, self.stopbits_box, self.parity_box):
+            widget.setEnabled(editable)
         self.combo_flasher.setEnabled(not locked)
         self.combo_boot.setEnabled(not locked)
 
@@ -616,6 +634,7 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
         """任务结束解锁：恢复按钮与串口控制"""
         self._flash_busy = False
         button.setEnabled(True)
+        self._publish_serial_state()
         self._set_serial_controls_locked(False)
         self._task_thread = None
 
@@ -767,7 +786,7 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
         if ports:
             self.port_box.addItems(ports)
         # 无串口时保留原值（不强制清空用户输入）
-        if current and current not in ports:
+        if current:
             self.port_box.setEditText(current)
         self.statusBar().showMessage(
             "已刷新: %d 个串口" % len(ports) if ports else "已刷新: 无可用串口"
@@ -778,7 +797,10 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
 
         sscom 扩展⑫：数据位/停止位/校验位透传；⑬：DTR/RTS 复选框随之启用。
         """
-        if self._modbus_blocks_serial() or self._workspace_switching:
+        if self.reconnect.active:
+            self.handle_close()
+            return
+        if self._modbus_blocks_serial() or self._workspace_switching or self._flash_busy or self._bridge_shutdown:
             return
         if self._serial_closing is not None and self._serial_released.is_set():
             self._on_serial_closed(self._serial_closing, '')
@@ -789,8 +811,9 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
             self.handle_close()
             return
         port = self.port_box.currentText().strip()
-        if self.dual_serial_page.owns(port):
-            self.statusBar().showMessage('这个串口正在双串口页中使用')
+        conflict = self.serial_conflict(port)
+        if conflict:
+            self.statusBar().showMessage(conflict)
             return
         try:
             baud = check_baud(int(self.baud_box.currentText().strip()))
@@ -816,16 +839,28 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
         except Exception as exc:
             self.statusBar().showMessage("打开失败: %s" % exc)
             return
+        self._start_serial(port_obj, port, baud, frame)
+
+    def _start_serial(self, port_obj, port, baud, frame, *, recovered=False):
+        """Install a fresh queue and session only after the driver has been verified."""
+        if recovered:
+            self.port_box.setCurrentText(port)
+            self.baud_box.setCurrentText(str(baud))
+            self.databits_box.setCurrentText(str(frame['databits']))
+            self.stopbits_box.setCurrentText(f"{frame['stopbits']:g}")
+            self.parity_box.setCurrentText({'N': 'None', 'E': 'Even', 'O': 'Odd'}[frame['parity']])
         self._connected_port = port
         self._connected_baud = baud
         self._connected_framing = frame
-        self._sender = Sender(port_obj, writer=self._writer)
+        self._serial_feed = SerialFeed()
+        self._sender = Sender(port_obj, writer=self._writer, feed=self._serial_feed)
         sender = self._sender
         self._tx_queue = SerialWriteQueue(sender)
         self._tx_pending = 0
         channel=port+'/'+uuid.uuid4().hex
         self._protocol_serial_channel=channel
         self.terminal_page.session_started(sender,channel)
+        self.dual_serial_page.main_started()
         self._reader = SerialReader(
             port_obj, on_data=lambda data: self._on_serial_data(sender,channel,data),
             on_disconnect=lambda: self._on_disconnect(sender), writer=self._writer,
@@ -840,30 +875,31 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
         # ⑬ 连接后启用 DTR/RTS 控制
         self.chk_dtr.setEnabled(True)
         self.chk_rts.setEnabled(True)
-        self.statusBar().showMessage("已连接 %s @ %d" % (port, baud))
+        self.statusBar().showMessage(f'已重连 {port} @ {baud}，未恢复发送或透传' if recovered
+                                     else "已连接 %s @ %d" % (port, baud))
         # 批19 会话标记：经 LogWriter 队列写入（与数据行严格串行，避免并发 append 丢行）
         try:
             self._writer.push("SESSION", "START port=%s baud=%d" % (port, baud))
         except Exception:
             pass  # 写入器异常不影响串口功能
-        # 批20 运行时发现：连接状态同步到发现文件（AI 可知当前连的哪个口）
-        try:
-            from aibox.core.runtime_info import update_runtime_connection
-            update_runtime_connection(port, baud, connected=True)
-        except Exception:
-            pass
+        self.reconnect.connected(recovered)
+        self._set_serial_controls_locked(False)
+        self._publish_serial_state()
 
     def handle_close(self):
         """主动关闭端口：停读取线程、关端口、停 flush/定时发送并复位按钮（与 shutdown 共用清理）"""
+        cancelling = self.reconnect.active
         self._close_serial()
         if self._timer_active:  # 关闭串口后定时发送无意义，一并停止（④）
             self._timer.stop()
             self._timer_active = False
             self.btn_timer_send.setText("开始定时")
-        self.open_btn.setText("打开")
+        self.open_btn.setText('等待释放' if self.reconnect.locked else '打开')
         self.chk_dtr.setEnabled(False)
         self.chk_rts.setEnabled(False)
         self.statusBar().showMessage("正在关闭串口..." if self._serial_closing is not None else "已关闭串口")
+        if cancelling:
+            self.statusBar().showMessage('正在等待驱动释放' if self.reconnect.locked else '已取消重连')
 
     def _apply_line_ctrl(self, *_):
         """⑬ 把 DTR/RTS 复选框状态应用到当前端口（未连接或端口不支持则忽略）"""
@@ -964,13 +1000,15 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
     def _on_serial_closed(self, token, error):
         if self._serial_closing is not token:return
         if error:
+            self._serial_close_failed = True
+            self.reconnect.released(error)
+            self._publish_serial_state()
             self.statusBar().showMessage('串口关闭异常，驱动未确认释放：'+error+'；请断开蓝牙设备或退出程序后再试')
             return
         self._serial_closing = None
-        try:
-            from aibox.core.runtime_info import update_runtime_connection
-            update_runtime_connection(None,None,False)
-        except Exception:pass
+        self._closing_port = self._closing_baud = None
+        self.reconnect.released('')
+        self._publish_serial_state()
         self._set_serial_controls_locked(self._flash_busy)
         if self.statusBar().currentMessage().startswith('正在关闭'):
             self.statusBar().showMessage('已关闭串口')
@@ -982,12 +1020,12 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
                 self._writer.push("SESSION", "DISCONNECTED")
             except RuntimeError:
                 pass  # A failed log writer must never prevent serial cleanup.
-        self._close_serial()  # 连接已断开，窗口和命令桥仍然可用
+        self._close_serial(unexpected=True)
         if self._timer_active:  # 断线后停止定时发送，避免反复发送失败（④）
             self._timer.stop()
             self._timer_active = False
             self.btn_timer_send.setText("开始定时")
-        self.open_btn.setText("打开")
+        self.open_btn.setText('取消重连' if self.reconnect.active else '打开')
         self.chk_dtr.setEnabled(False)
         self.chk_rts.setEnabled(False)
         self._stop_forward()  # 批14：串口断开自动停止转发（透传对端失效）
@@ -1031,15 +1069,23 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
         self._stop_bridge()
         self._close_serial()
 
-    def _close_serial(self):
+    def _close_serial(self, *, unexpected=False):
         """立即停止投递，后台取消/关闭驱动；不在 Qt 线程等待串口 I/O。"""
+        if unexpected:
+            self.reconnect.lost()
+        else:
+            self.reconnect.cancel(quitting=self._bridge_shutdown)
         self._stop_forward()  # 批14：退出时停止网络转发
         self._stop_assist()   # 批15：退出时断开网络助手
         self._timer.stop();self._timer_active=False;self.btn_timer_send.setText('开始定时')
         reader, sender, tx = self._reader, self._sender, self._tx_queue
+        if reader is not None:
+            self._closing_port, self._closing_baud = self._connected_port, self._connected_baud
         self._reader = self._sender = self._tx_queue = None
+        self._serial_feed = None
         self._connected_port = None
         self._connected_baud = None
+        self.dual_serial_page.main_stopped(waiting=self.reconnect.state == 'releasing')
         if getattr(self,'terminal_page',None) is not None:self.terminal_page.session_stopped()
         capture=self._rx_capture;self._rx_capture=None
         if capture is not None:capture.put(None)
@@ -1053,10 +1099,7 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
             self.open_btn.setEnabled(False)
             try:self._writer.push("SESSION", "END")
             except Exception:pass
-            try:
-                from aibox.core.runtime_info import update_runtime_connection
-                update_runtime_connection(getattr(reader._port,'port',self.port_box.currentText().strip()), getattr(reader._port,'baudrate',self.baud_box.currentText()), connected=False, closing=True)
-            except Exception:pass
+            self._publish_serial_state()
             def cleanup():
                 error=''
                 try:
@@ -1066,7 +1109,8 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
                             try:callback()
                             except Exception:pass
                     reader.stop(raise_on_close=True)
-                except Exception as exc:error=str(exc)
+                except Exception as exc:
+                    error = str(exc) or type(exc).__name__
                 if not error:released.set()
                 try:self._serial_closed.emit(token,error)
                 except RuntimeError:pass
@@ -1127,6 +1171,8 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
             return dict(ok=False, error='窗口正在退出，本次操作未执行')
         if self._workspace_switching:
             return dict(ok=False, error='工程切换中，请稍后重试')
+        if action not in ('status', 'close') and self.reconnect.active:
+            return dict(ok=False, error='主串口正在重连，请先核对设备，未执行')
         if action != 'status' and (self._flash_busy or self.modbus_page.owns_serial or
                                    self.esp_page.active or self._automation_active()):
             return dict(ok=False, error='Modbus RTU、ESP 或自动化任务正在占用串口')
@@ -1161,19 +1207,35 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
         """Only an explicit open may change the configured port of an idle window."""
         action, port = req['action'], req['port']
         connected = self._sender is not None
-        current = self._connected_port if connected else self.port_box.currentText().strip()
+        current = self._connected_port or self._closing_port or (
+            self.reconnect.port if self.reconnect.active else self.port_box.currentText().strip())
+        claims = self._serial_owners()
+        claim = next((row for row in claims if same_serial_port(row['port'], port or current)), None)
+        if port and claim and (claim['owner'] != 'main' or
+                               (action == 'status' and not same_serial_port(current, port))):
+            if action != 'status':
+                from aibox.core.runtime_info import serial_conflict
+                return dict(ok=False, error=serial_conflict(claim))
+            return dict(ok=True, connected=claim['state'] == 'connected',
+                        closing=claim['state'] in ('closing', 'close_failed'), serial_owners=claims,
+                        serial_reconnect=self.reconnect.snapshot(), **claim)
         if port and (connected or action != 'open') and not same_serial_port(current, port):
             return dict(ok=False, connected=connected, port=current,
                         error=f'GUI 端口 {current} 与请求的 {port} 不一致，未操作')
         if action == 'status':
             return dict(ok=True, connected=connected, closing=not self._serial_released.is_set(),
-                        port=current, baud=str(self._connected_baud) if connected else self.baud_box.currentText().strip(),
+                        port=current, baud=str(self._connected_baud or self._closing_baud
+                                               or (self.reconnect.baud if self.reconnect.active else self.baud_box.currentText().strip())),
+                        owner=claim['owner'] if claim else None, serial_owners=claims,
+                        serial_reconnect=self.reconnect.snapshot(),
                         task_busy=self._flash_busy, log_dir=self._log_dir,
                         project_path=str(self._project.path) if self._project else None)
         if action == 'close':
-            already_closed = not connected and self._serial_released.is_set()
-            if connected:
+            already_closed = not connected and self._serial_released.is_set() and not self.reconnect.active
+            if connected or self.reconnect.active:
                 self.handle_close()
+            if self.reconnect.active:
+                return dict(ok=False, connected=False, closing=True, error='已取消重连，驱动尚未确认释放')
             return dict(ok=True, connected=False, already_closed=already_closed,
                         _released=self._serial_released)
         if connected and req['baud'] and int(req['baud']) != self._connected_baud:
@@ -1187,7 +1249,7 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
                 self.baud_box.setCurrentText(req['baud'])
             self.handle_open()
             if self._sender is None:
-                return dict(ok=False, connected=False, error='打开串口失败，请检查端口占用和串口配置')
+                return dict(ok=False, connected=False, error='打开串口失败，' + self.statusBar().currentMessage())
         return dict(ok=True, connected=True, already_open=connected, port=self._connected_port,
                     baud=str(self._connected_baud))
 
@@ -1331,7 +1393,8 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
         addr = self.forward_addr_edit.text().strip()
         try:
             # 网络来数据经信号排队回主线程（后台 socket 线程不直接碰 UI/串口）
-            fwd = NetworkForwarder(mode, addr, on_to_serial=self._net_to_serial.emit, on_event=network_observer(self.protocol_page.capture,mode))
+            fwd = NetworkForwarder(mode, addr, on_to_serial=lambda data: self._net_to_serial.emit(data, fwd),
+                                   on_event=network_observer(self.protocol_page.capture, mode))
             fwd.start()
         except (ValueError, OSError) as exc:
             self.statusBar().showMessage("启动转发失败: %s" % exc)
@@ -1353,9 +1416,9 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
         self.forward_addr_edit.setEnabled(True)
         self.forward_status_label.setText("")
 
-    def _handle_net_data(self, data):
+    def _handle_net_data(self, data, source=None):
         """网络来数据 → 写串口（TX 语义）：复用 send_bytes 落盘，UI 显示橙色 TX 行"""
-        if self._sender is None:
+        if self._sender is None or (source is not None and source is not self._fwd):
             return
         log_text = data.hex(" ")
         if self._flash_busy:return
@@ -1524,6 +1587,7 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
                 box.setCurrentText(str(params[key]))
         # 显示选项⑦⑧⑩与显示模式、发送选项①②⑥
         ui = cfg.get("ui", {})
+        self.chk_auto_reconnect.setChecked(ui.get('auto_reconnect') == 1)
         self.chk_timestamp.setChecked(bool(ui.get("timestamp", False)))
         self.chk_lineno.setChecked(bool(ui.get("lineno", False)))
         self.chk_hide_tx.setChecked(bool(ui.get("hide_tx", False)))
@@ -1645,6 +1709,7 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
                 "parity": self.parity_box.currentText(),
             },
             "ui": {
+                "auto_reconnect": self.chk_auto_reconnect.isChecked(),
                 "timestamp": self.chk_timestamp.isChecked(),
                 "lineno": self.chk_lineno.isChecked(),
                 "hide_tx": self.chk_hide_tx.isChecked(),
@@ -1819,7 +1884,10 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
         if self._sender is not sender:return
         if metadata['source']!='bridge':self._tx_pending=max(0,self._tx_pending-1)
         if error:
-            self.handle_close()
+            if self.reconnect.state == 'armed':
+                self._handle_disconnected()
+            else:
+                self.handle_close()
             self._stop_forward()
             self.statusBar().showMessage('发送失败：'+error+'；未自动重试，请确认蓝牙连接后重新打开串口')
             if metadata['source']=='terminal':self.terminal_page.status.setText('终端发送失败：'+error+'；未自动重试')
@@ -1942,6 +2010,9 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
             self._timer_active = False
             self.btn_timer_send.setText("开始定时")
             self.statusBar().showMessage("已停止定时发送")
+            return
+        if self.reconnect.active or self._sender is None:
+            self.statusBar().showMessage('请先连接串口，再开始定时发送')
             return
         if not self.send_input.toPlainText().strip():
             self.statusBar().showMessage("定时发送需要先输入内容")
@@ -2222,7 +2293,10 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
     # ---- 数据接收与节流上屏 ----
 
     def _on_serial_data(self,sender,channel,data):
+        feed = self._serial_feed
         if self._sender is not sender:return
+        if feed is not None:
+            feed.publish('RX', data)
         self.protocol_page.capture.add('serial',channel,'RX',data)
         self.terminal_page.accept(sender,data)
         self._on_data(data)

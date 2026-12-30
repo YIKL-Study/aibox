@@ -87,7 +87,7 @@ class ProductionPage(TaskPage):
         for editor in self._editors:editor.setEnabled(not self.active)
         self.owner._modbus_ownership_changed()
         from aibox.core.runtime_info import update_runtime_automation
-        update_runtime_automation(dict(active=self.active,ports=self._ports if self.active else []))
+        update_runtime_automation(dict(active=self.active,ports=self._ports if self.active else [],production=True))
     def choose_files(self):
         if self.active:return
         paths,_=QFileDialog.getOpenFileNames(self,'选择固件','','固件 (*.bin *.hex)')

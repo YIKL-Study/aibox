@@ -263,6 +263,12 @@ class ModbusPage(QWidget):
             owner = self.window_owner
             if owner._workspace_switching or owner._flash_busy or owner._automation_active():
                 raise ValueError('工程切换或烧录任务进行中')
+            if params['mode'] == 'rtu':
+                if owner.reconnect.active:
+                    raise ValueError('请先取消串口重连')
+                conflict = owner.serial_conflict(params['port'])
+                if conflict:
+                    raise ValueError(conflict)
             if params['mode'] == 'rtu' and (owner._reader is not None or owner._sender is not None or owner._fwd is not None or owner._timer_active or owner.esp_page.active or owner._automation_active()):
                 raise ValueError('请先关闭原始串口、透传及定时发送')
             if params['mode'] == 'rtu' and owner._bridge is not None and owner._bridge._lock.locked():
@@ -421,7 +427,8 @@ class ModbusPage(QWidget):
         self.ownership_changed.emit()
         from aibox.core.runtime_info import update_runtime_modbus
         update_runtime_modbus(dict(connected=self._client is not None, reserved=self._rtu_reserved,
-                                  mode=self.value('mode'), port=self.value('port'), host=self.value('host'), tcp_port=self.value('tcp_port')))
+                                  mode=self.value('mode'), port=self.value('port'), baud=self.value('baud'),
+                                  host=self.value('host'), tcp_port=self.value('tcp_port')))
 
     def settings(self):
         self._collect_names()

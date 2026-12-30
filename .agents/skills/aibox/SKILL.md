@@ -19,6 +19,8 @@ This folder is portable: keep `SKILL.md` and `references/` together. It contains
 
 - **3.9+** Compare task JSON reports with `task compare BASELINE CURRENT`. Use `diagnose monitor --log-dir DIR --seconds N` on the verified active log directory, `diagnose replay --input FILE` for a saved capture, or a `monitor` step in a cancellable task. These methods only read logs. Never send a probe to manufacture a timing sample. Check status and evidence, including `inconclusive`. See [workflows.md](references/workflows.md#8-passive-monitoring-and-replay).
 
+- **4.1+** Inspect `serial_owners` and `serial_reconnect` in `where` or `ctrl status --pid PID`. A connected `main` port can have read-only observers. Leave these attached. An independent dual lane or exclusive task owns its port directly. During recovery, wait for a confirmed connection and recheck the actual port before any new authorized command. Never replay a write with an uncertain result. See [serial ownership](references/interfaces.md#serial-ownership-and-recovery).
+
 - **4.0.2+** pyOCD detection uses attach mode and skips project user scripts. Detection and programming disable automatic unlock. Stop on a protected target or a failed protection check. Never escalate a connection check to reset, unlock, erase or program the chip.
 
 - **4.0.1+** The GUI lists supported devices under **烧录器 / 串口 Boot**. CLI `detect` defaults to pyOCD. The existing `--flasher daplink` argument covers DAPLink (CMSIS-DAP), ST-Link V2/V3, J-Link (requires the SEGGER driver) and Picoprobe. Distinguish a missing USB probe from a detected probe that cannot reach the target. See [probe checks](references/stm32.md#check-a-pyocd-probe-connection).
@@ -43,7 +45,7 @@ Use standalone commands for individual operations. For shared state run `aibox-c
 
 Read the relevant section of [interfaces.md](references/interfaces.md), then use the current CLI `--help` as the authority for parameters.
 
-For interactive desktop work, `串口 → 双串口同屏` shows two independent serial sessions on a shared time base. `AI 工作台 → STM32 → 外部产物跟踪` monitors an external compiler's output folder and can stage a selected firmware or ELF file for manual use.
+For interactive desktop work, `串口 → 双串口同屏` shows two serial streams on a shared time base. Each lane can open a free port or follow the main connection with `共享查看`. Use `解除共享` to stop watching without closing the port. `AI 工作台 → STM32 → 外部产物跟踪` monitors an external compiler's output folder and can stage a selected firmware or ELF file for manual use.
 
 | User goal | Preferred interface |
 | --- | --- |

@@ -1,7 +1,5 @@
-"""Side-by-side UART sessions with a shared clock and independent TX/RX."""
+"""Two UART views, each independent or following the main serial connection."""
 import codecs
-from collections import deque
-import os
 import threading
 import time
 
@@ -12,6 +10,8 @@ from PySide6.QtWidgets import (
 )
 
 from aibox.core.ports import list_ports
+from aibox.core.runtime_info import same_serial_port
+from aibox.core.serial_monitor import SerialBuffer
 from aibox.ui.panels import Badge, ByteTotals, Section, highlight, hint, primary
 from aibox.ui.workbench_visuals import ActionButton, set_button_icon
 from aibox.core.sender import Sender
@@ -19,15 +19,11 @@ from aibox.core.serial_reader import SerialReader
 from aibox.core.serial_tx import SerialWriteQueue, WRITE_TIMEOUT
 
 
-def port_key(port):
-    if os.name == 'nt':
-        return port.removeprefix('\\\\.\\').casefold()
-    return os.path.realpath(port)
+class _Session(SerialBuffer):
+    shared = False
 
-
-class _Connection:
-    """Open and close driver handles outside the Qt thread."""
-    def __init__(self, port, baud, opener):
+    def __init__(self, port, baud):
+        super().__init__()
         self.port = port
         self.baud = baud
         self.ready = threading.Event()
@@ -35,25 +31,43 @@ class _Connection:
         self.finished = threading.Event()
         self.error = ''
         self.close_error = ''
-        self._pending = deque(maxlen=128)
-        self._lock = threading.Lock()
-        self._dropped = 0
-        self._bytes = {'RX': 0, 'TX': 0}
+        self.notice = ''
+
+
+class _Mirror(_Session):
+    """Never holds a driver, sender or write queue."""
+    shared = True
+
+    def __init__(self, owner):
+        super().__init__(owner._connected_port, owner._connected_baud)
+        self.follow(owner)
+
+    def follow(self, owner):
+        self.port = owner._connected_port
+        frame = owner._connected_framing
+        self.format = f"{frame['databits']}{frame['parity']}{frame['stopbits']:g}"
+        self.feed = owner._serial_feed
+        self.feed.attach(self)
+        self.ready.set()
+
+    def pause(self):
+        self.feed.detach(self)
+        self.ready.clear()
+
+    def close(self, notice='已解除共享，数据收发仍保持连接'):
+        self.feed.detach(self)
+        self.notice = notice
+        self.stopping.set()
+        self.finished.set()
+
+
+class _Connection(_Session):
+    """Open and close driver handles outside the Qt thread."""
+
+    def __init__(self, port, baud, opener):
+        super().__init__(port, baud)
         self._tx = None
         threading.Thread(target=self._run, args=(opener,), daemon=True).start()
-
-    def _record(self, direction, data, timestamp=None):
-        entry = (time.monotonic() if timestamp is None else timestamp, direction, bytes(data))
-        with self._lock:
-            self._bytes[direction] += len(data)
-            if len(self._pending) == self._pending.maxlen:
-                self._dropped += len(self._pending[0][2])
-            self._pending.append(entry)
-
-    def drain(self):
-        with self._lock:
-            entries = [self._pending.popleft() for _ in range(min(32, len(self._pending)))]
-            return entries, self._dropped, self._bytes['RX'], self._bytes['TX']
 
     def close(self, error=''):
         if error and not self.error:
@@ -68,7 +82,7 @@ class _Connection:
                 return
             sender = Sender(port)
             self._tx = SerialWriteQueue(sender)
-            reader = SerialReader(port, on_data=lambda data: self._record('RX', data),
+            reader = SerialReader(port, on_data=lambda data: self.record('RX', data),
                                   on_disconnect=lambda: self.close('串口连接断开'))
             reader.start()
             self.ready.set()
@@ -92,7 +106,7 @@ class _Connection:
                 elif port is not None:
                     port.close()
             except Exception as exc:
-                self.close_error = str(exc)
+                self.close_error = str(exc) or type(exc).__name__
             self.finished.set()
 
     def send(self, data):
@@ -112,7 +126,7 @@ class _Connection:
                 if not self.stopping.is_set():
                     self.close(str(exc))
             else:
-                self._record('TX', data, started)
+                self.record('TX', data, started)
 
         tx.submit(write).add_done_callback(complete)
 
@@ -126,6 +140,7 @@ class SerialLane(Section):
         self.head.addWidget(self.state)
         self.page = page
         self.session = None
+        self._independent_baud = None
         self._control_state = None
         self.dropped = 0
         self.decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
@@ -171,7 +186,16 @@ class SerialLane(Section):
         layout.addLayout(row)
         self.status = hint('')
         layout.addWidget(self.status)
+        self.port.currentTextChanged.connect(self.preview)
         self.controls()
+
+    def preview(self):
+        if self.session is not None:
+            return
+        shared = self.page.can_share(self.port.currentText())
+        self.open_button.setText('共享查看' if shared else '打开')
+        self.baud.setEnabled(not shared)
+        self.baud.setToolTip('共享时沿用数据收发的串口参数' if shared else '')
 
     def set_ports(self, ports):
         current = self.port.currentText()
@@ -180,7 +204,7 @@ class SerialLane(Section):
         self.port.setEditText(current)
 
     def settings(self):
-        return dict(port=self.port.currentText(), baud=self.baud.value(), mode=self.mode.currentText(),
+        return dict(port=self.port.currentText(), baud=self._independent_baud or self.baud.value(), mode=self.mode.currentText(),
                     ending=self.ending.currentText())
 
     def restore(self, state):
@@ -205,17 +229,24 @@ class SerialLane(Section):
         if not port:
             self.status.setText('请选择一个串口。')
             return
-        if self.page.port_busy(port):
-            self.status.setText('这个串口已在 aibox 中打开。')
+        shared = self.page.can_share(port)
+        conflict = '' if shared else self.page.conflict(port)
+        if conflict:
+            self.status.setText(conflict)
             return
         self.dropped = 0
         self.decoder.reset()
         self.totals.update_counts(0, 0)
-        self.session = _Connection(port, self.baud.value(), self.page.owner._open_port_fn)
+        if shared:
+            self.session = _Mirror(self.page.owner)
+            self._independent_baud = self.baud.value()
+            self.baud.setValue(self.session.baud)
+        else:
+            self.session = _Connection(port, self.baud.value(), self.page.owner._open_port_fn)
         self.controls()
 
     def send(self):
-        if self.session is None or not self.input.text():
+        if self.session is None or self.session.shared or not self.input.text():
             return
         try:
             text = self.input.text()
@@ -254,8 +285,11 @@ class SerialLane(Section):
                 bar.setValue(previous)
         if session.finished.is_set() and not rows and not session.close_error:
             self.session = None
+            if self._independent_baud is not None:
+                self.baud.setValue(self._independent_baud)
+                self._independent_baud = None
             self.controls()
-            self.status.setText(session.error or '已关闭')
+            self.status.setText(session.error or session.notice or '已关闭')
             if session.error:
                 self.state.show_value('异常', 'error')
         else:
@@ -270,25 +304,37 @@ class SerialLane(Section):
         if state == self._control_state:
             return
         self._control_state = state
+        shared = bool(session and session.shared)
         self.port.setEnabled(session is None)
         self.baud.setEnabled(session is None)
-        self.open_button.setText('关闭' if session is not None else '打开')
+        self.open_button.setText('解除共享' if shared else '关闭')
         self.open_button.setEnabled(session is None or not session.stopping.is_set())
-        self.send_button.setEnabled(bool(session and session.ready.is_set() and not session.stopping.is_set()))
+        self.input.setEnabled(not shared)
+        self.ending.setEnabled(not shared)
+        self.input.setPlaceholderText('只读共享，请在数据收发中发送' if shared else '发送到此串口')
+        self.send_button.setEnabled(bool(session and not shared and session.ready.is_set() and not session.stopping.is_set()))
         if session is None:
             self.state.show_value('未连接', 'muted')
+            self.preview()
         elif session.close_error:
             self.state.show_value('异常', 'error')
             self.status.setText('关闭异常：' + session.close_error)
         elif session.stopping.is_set():
             self.state.show_value('关闭中', 'warn')
-            self.status.setText(session.error or '正在释放串口…')
+            self.status.setText(session.error or session.notice or '正在释放串口…')
+        elif shared and not session.ready.is_set():
+            self.state.show_value('等待重连', 'warn')
+            self.status.setText('数据收发断开，重连后继续只读共享')
+        elif shared:
+            self.state.show_value('共享只读', 'accent')
+            self.status.setText(f'数据收发 · {session.port} @ {session.baud} · {session.format} · 只读')
         elif not session.ready.is_set():
             self.state.show_value('打开中', 'accent')
             self.status.setText('正在打开串口…')
         else:
             self.state.show_value('已连接', 'ok')
             self.status.setText('%s @ %d' % (session.port, session.baud))
+        self.page.changed()
 
 
 class DualSerialPage(QWidget):
@@ -299,7 +345,14 @@ class DualSerialPage(QWidget):
         self._enumerated = False
         layout = QVBoxLayout(self)
         top = QHBoxLayout()
-        top.addWidget(QLabel('两路使用同一计时起点，左列单位为秒。串口参数为 8N1。'), 1)
+        description = QLabel('选择数据收发已打开的端口可只读共享。独立串口使用 8N1，两栏时间单位为秒。')
+        description.setWordWrap(True)
+        top.addWidget(description, 1)
+        if hasattr(owner, 'show_serial_owners'):
+            owners = QPushButton('串口占用')
+            set_button_icon(owners, 'serial')
+            owners.clicked.connect(owner.show_serial_owners)
+            top.addWidget(owners)
         refresh = primary(QPushButton('刷新串口'), 'refresh')
         refresh.clicked.connect(self.refresh_ports)
         top.addWidget(refresh)
@@ -310,8 +363,9 @@ class DualSerialPage(QWidget):
         self.lanes = {'a': SerialLane('串口 A', self), 'b': SerialLane('串口 B', self)}
         for pane in self.lanes.values():
             panes.addWidget(pane)
-        layout.addWidget(panes)
+        layout.addWidget(panes, 1)
         self.notice = QLabel()
+        self.notice.hide()
         layout.addWidget(self.notice)
         self.timer = QTimer(self)
         self.timer.setInterval(30)
@@ -323,24 +377,73 @@ class DualSerialPage(QWidget):
         return any(pane.session is not None for pane in self.lanes.values())
 
     def owns(self, port):
-        return any(pane.session and port_key(pane.session.port) == port_key(port) for pane in self.lanes.values())
+        return any(pane.session and not pane.session.shared and same_serial_port(pane.session.port, port)
+                   for pane in self.lanes.values())
 
-    def port_busy(self, port):
-        channel = getattr(self.owner, '_protocol_serial_channel', '')
-        primary = channel.rsplit('/', 1)[0] if channel else ''
-        return self.owns(port) or bool(primary and (
-            self.owner._reader is not None or self.owner._serial_closing is not None
-        ) and port_key(primary) == port_key(port))
+    def snapshot(self):
+        rows = []
+        for key, pane in self.lanes.items():
+            session = pane.session
+            if session is None or (session.shared and session.stopping.is_set()):
+                continue
+            state = ('close_failed' if session.close_error else 'closing' if session.stopping.is_set()
+                     else 'connected' if session.ready.is_set() else 'opening')
+            rows.append(dict(owner='dual_' + key, port=session.port, baud=session.baud,
+                             shared=session.shared, state=state))
+        return rows
+
+    def changed(self):
+        if getattr(self.owner, 'dual_serial_page', None) is self:
+            self.owner._publish_serial_state()
+
+    def can_share(self, port):
+        return (getattr(self.owner, '_serial_feed', None) is not None
+                and same_serial_port(self.owner._connected_port, port))
+
+    def main_started(self):
+        port = self.owner._connected_port
+        for pane in self.lanes.values():
+            if pane.port.findText(port) < 0:
+                current = pane.port.currentText()
+                pane.port.insertItem(0, port)
+                pane.port.setEditText(current)
+            session = pane.session
+            if session and session.shared and not session.stopping.is_set():
+                pane.port.setEditText(port)
+                pane.decoder.reset()
+                session.follow(self.owner)
+                pane.log.appendPlainText(f'已重连 {port}')
+                pane.controls()
+            pane.preview()
+
+    def main_stopped(self, *, waiting=False):
+        for pane in self.lanes.values():
+            if pane.session and pane.session.shared and not pane.session.stopping.is_set():
+                if waiting:
+                    pane.session.pause()
+                else:
+                    pane.session.close('数据收发已断开，共享结束')
+            pane.preview()
+
+    def conflict(self, port):
+        if hasattr(self.owner, 'serial_conflict'):
+            return self.owner.serial_conflict(port)
+        return '这个串口已在 aibox 中打开。' if self.owns(port) else ''
 
     def refresh_ports(self):
         try:
             ports = list_ports()
+            primary = getattr(self.owner, '_connected_port', None)
+            if primary and primary not in ports:
+                ports = [primary, *ports]
         except Exception as exc:
             self.notice.setText('枚举串口失败：' + str(exc))
+            self.notice.show()
             return
         for pane in self.lanes.values():
             pane.set_ports(ports)
         self.notice.clear()
+        self.notice.hide()
 
     def showEvent(self, event):
         super().showEvent(event)
