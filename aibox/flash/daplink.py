@@ -311,9 +311,12 @@ class DaplinkFlasher(Flasher):
     def flash(self, firmware_path, progress=None, *, base=DEFAULT_BASE, **options):
         """Check the same bytes and memory map that are used for programming."""
         validate_options(base=base, **options)
-        with snapshot(firmware_path, base) as (path, image, _):
+        self.verified_sha256 = None
+        self.actual_probe_id = None
+        with snapshot(firmware_path, base) as (path, image, sha):
             session = _open_session(**options)
             try:
+                self.actual_probe_id = getattr(getattr(session, 'probe', None), 'unique_id', None)
                 target = session.target
                 check_regions(image, target)
                 if progress:
@@ -325,6 +328,7 @@ class DaplinkFlasher(Flasher):
                 callback = (lambda value: progress(min(99, round(value * 100)))) if progress else None
                 FileProgrammer(session, progress=callback).program(path, base_address=base)
                 verify_image(image, target)
+                self.verified_sha256 = sha
                 if progress:
                     progress(100)
                 return True

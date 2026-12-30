@@ -7,6 +7,10 @@ from aibox.core.debug_tools import count, number
 
 def flash_options(p):
     """Check literals even when the task is still in the visual editor."""
+    if 'board_id' in p:
+        from aibox.core.firmware_library import short_text
+        if not short_text(p['board_id'], '板卡编号'):
+            raise ValueError('板卡编号不可为空')
     if 'firmware_path' in p:
         path = p['firmware_path']
         if not isinstance(path, str) or not path.strip() or '\0' in path:
@@ -68,7 +72,9 @@ def _inspect(kind, p, root, cancel):
         # firmware_from has no file yet. Freshness, size and SHA are checked at build/flash time.
     elif kind == 'esp':
         from aibox.core.esp import build_commands
+        from aibox.core.firmware_library import short_text
         options = dict(p)
+        short_text(options.pop('board_id', ''), '板卡编号')
         number(options.pop('timeout', 600), 1, 3600, 'ESP 超时')
         if type(options.get('verify', True)) is not bool:
             raise ValueError('ESP verify 须为布尔值')

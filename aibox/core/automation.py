@@ -22,7 +22,7 @@ from aibox.core import task_flow
 PARAMS={
  'wait':{'seconds'},'mark':{'text'},
  'serial':{'port','baud','serial_params','match','ending','text','hex','crlf','expect','expect_event','expect_hex','timeout','capture_s','checksum','hex_from','usb','after'},
- 'esp':{'action','port','files','chip','baud','before','after','verify','limit','timeout'},
+ 'esp':{'action','board_id','port','files','chip','baud','before','after','verify','limit','timeout'},
  'modbus':{'mode','host','tcp_port','port','baud','parity','stopbits','timeout','unit','function','address','count','values','address_base','data_type','byte_order','word_order','scale','offset'},
  'http':{'method','url','headers','headers_env','body','upload','timeout','max_bytes','ca_file'},
  'mqtt_publish':{'host','port','client_id','username','password_env','tls','ca_file','timeout','topic','payload','qos','retain'},
@@ -40,7 +40,7 @@ PARAMS={
  'linux':{'connection','operations'},
  'diagnose':{'operation','seconds'},
  'monitor':{'seconds','input','silence','boot','faults','ignore_faults','request','reply'},
- 'flash':{'backend','firmware_path','firmware_from','port','baud','base','probe_id','target','frequency','timeout','usb','startup'},
+ 'flash':{'backend','board_id','firmware_path','firmware_from','port','baud','base','probe_id','target','frequency','timeout','usb','startup'},
  'production':{'manifest','serial','document','report_dir','allow_retest'},
  'assert':{'source','op','value'},'snapshot':{'seconds','grep','direction','limit'},
 }

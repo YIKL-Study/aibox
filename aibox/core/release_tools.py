@@ -152,10 +152,13 @@ def unit_task(document, files, serial, version):
     for step in prepared['steps']:
         params = step.get('params', {})
         if step['type'] == 'esp' and params.get('action') in ('flash', 'verify'):
+            if params['action'] == 'flash':
+                params.setdefault('board_id', serial)
             for offset, key in params.get('files', []):
                 if address(offset) != image(key).get('address'):
                     raise ValueError('ESP 烧录文件/地址必须来自已冻结清单')
         if step['type'] == 'flash':
+            params.setdefault('board_id', serial)
             item = image(params.get('firmware_path'))
             if Path(item['path']).suffix.lower() == '.bin':
                 params['base'] = item['address']

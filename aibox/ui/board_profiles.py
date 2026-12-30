@@ -18,6 +18,7 @@ class BoardFields(QWidget):
             ('vid', 'USB VID', '十六进制，如 1A86'),
             ('pid', 'USB PID', '如 7523'),
             ('serial', '序列号', '区分同型板卡'),
+            ('board_id', '板卡编号', '记录烧录历史的唯一编号，可选'),
             ('firmware', '固件产物', '相对构建目录，如 app.bin'),
             ('backend', '烧录方式', ''),
             ('base', 'BIN 基址', '默认 0x08000000'),
@@ -56,8 +57,8 @@ class BoardFields(QWidget):
         note = QLabel('编译参数取自档案的 STM32 构建设置。保存后才参与识别，扫描不会打开串口。')
         note.setWordWrap(True)
         note.setProperty('muted', True)
-        grid.addWidget(note, 8, 0, 1, 4)
-        grid.setRowStretch(9, 1)
+        grid.addWidget(note, 9, 0, 1, 4)
+        grid.setRowStretch(10, 1)
 
     def load(self, config):
         values = {**config.get('usb', {}), **config.get('flash', {})}
@@ -96,7 +97,7 @@ class BoardFields(QWidget):
         config = subset('firmware')
         for section, keys in (
             ('usb', ('vid', 'pid', 'serial')),
-            ('flash', ('backend', 'probe_id', 'target', 'base', 'flash_timeout', 'frequency')),
+            ('flash', ('backend', 'board_id', 'probe_id', 'target', 'base', 'flash_timeout', 'frequency')),
             ('verify', ('boot', 'command', 'expect', 'timeout', 'match', 'ending')),
         ):
             group = subset(*keys)

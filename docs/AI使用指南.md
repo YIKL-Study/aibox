@@ -1,4 +1,41 @@
-# 通过 CLI 使用 aibox 4.5
+# 通过 CLI 使用 aibox 4.6
+
+## 4.6 · 固件版本与烧录记录
+
+在「工具中心 → 固件版本库」导入文件，按住 Ctrl 选择两个版本进行比较。BIN 需要核对基址，HEX 使用文件内的地址。差异按地址比较，`--` 表示该地址在一侧没有数据。新构建成功后，工具箱自动归档本次更新的 BIN / HEX。外部编译可以在「外部产物跟踪」选择稳定的文件，点「保存为固件版本」。`built_at` 取文件最后修改时间，`saved_at` 是入库时间。Git 提交只表示归档时工程的 HEAD，无法证明没有未提交修改。
+
+```sh
+aibox-cli library add app.bin --label motor-r1 --base 0x08000000 --project .
+aibox-cli library list --limit 20
+aibox-cli library show VERSION_ID
+aibox-cli library diff OLD_ID NEW_ID
+aibox-cli library history --board MOTOR-01
+aibox-cli library last MOTOR-01
+aibox-cli flash --version-id VERSION_ID --check
+```
+
+把示例 ID 换成 `library list` 中的完整 ID。列表和记录支持 `--limit 1..1000` 与 `--offset`。历史版本使用保存的基址。GUI 选中版本后点「带入烧录器」，填写实物板卡编号，先离线检查。确认允许连接后再做连接预检。核对烧录器、型号、摘要和地址后点击「开始烧录」，在确认框再核对一次。
+
+**下列命令会连接或写入实物。** 第一条只连接预检，后两条确认后写入并可能覆盖原固件。先核实板卡、烧录器、串口和设备型号，ESP 示例的 7 代表本机历史记录编号。
+
+```sh
+aibox-cli flash --version-id VERSION_ID --probe-id PROBE_ID --check-target
+aibox-cli flash --version-id VERSION_ID --probe-id PROBE_ID --board MOTOR-01 --confirm
+aibox-cli esp flash --record-id 7 --board ESP-01 --chip esp32s3 --port PORT --confirm
+```
+
+ESP 从「烧录记录」选择整组带入，重新选择当前串口。程序在写入前核对每个分段的地址和 SHA-256。普通 `flash --firmware` 和 `esp flash --file` 也可加 `--board`。自动化的 flash / esp 步骤可填 `board_id`，逐台验收默认用本台序列号，设备档案在烧录配置里填板卡编号。换板时核对编号，不使用端口或烧录器推断板卡身份。未指定编号时仍保存烧录记录。
+
+| 状态 | 意义 |
+|---|---|
+| verified | pyOCD 写入并读回一致，或 ESP 写入后另行校验通过。若要求检查启动标志，还须匹配成功 |
+| transferred / unverified | 串口 Boot 传输完成，或写入后缺少读回证据 |
+| failed / cancelled / boot_failed | 执行失败、已取消或启动检查未通过 |
+| pending | 操作尚在执行或意外中断，结果待确认 |
+
+`library last` 仅统计 verified，查不到时返回 null。检测、单独校验、擦除等操作不生成新写入记录。最后一次成功记录只代表历史，仍需查询板卡确认当前实际运行版本。
+
+文件和索引仅保存在本机。Windows 默认使用 `%LOCALAPPDATA%\aibox\firmware`，Linux 默认使用 `$XDG_DATA_HOME/aibox/firmware` 或 `~/.local/share/aibox/firmware`，可通过 `AIBOX_FIRMWARE_DIR` 统一改目录。相同内容的同类文件共用存储，历史不会自动清理。请预留磁盘空间，备份前先关闭正在使用该库的 GUI 和 CLI，完整保留索引与 images 目录。
 
 ## 4.5 · 多设备任务联动
 

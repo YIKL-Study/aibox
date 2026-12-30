@@ -61,6 +61,9 @@ class ArtifactWatchPanel(TaskPage):
         for button, kind in ((self.probe, 'probe'), (self.boot, 'boot'), (self.symbols, 'elf')):
             button.clicked.connect(lambda checked=False, value=kind: self.stage(value))
             actions.addWidget(button)
+        self.save_version = QPushButton('保存为固件版本')
+        self.save_version.clicked.connect(lambda: self.stage('library'))
+        actions.addWidget(self.save_version)
         actions.addStretch()
         layout.addLayout(actions)
 
@@ -171,6 +174,7 @@ class ArtifactWatchPanel(TaskPage):
         kind = item['kind'] if item and watching else None
         self.probe.setEnabled(kind in ('hex', 'bin'))
         self.boot.setEnabled(kind in ('hex', 'bin'))
+        self.save_version.setEnabled(kind in ('hex', 'bin'))
         self.symbols.setEnabled(kind in ('elf', 'axf'))
 
     def stage(self, kind):
@@ -182,7 +186,14 @@ class ArtifactWatchPanel(TaskPage):
         except ValueError as exc:
             self.status.setText(str(exc))
             return
-        if kind == 'elf' and item['kind'] in ('elf', 'axf'):
+        if kind == 'library' and item['kind'] in ('hex', 'bin'):
+            page = self.owner.library_page
+            if page.active:
+                self.status.setText('版本库正在处理其他任务，请稍后再试。')
+                return
+            page.save_file(path, dict(item))
+            self.owner.toolbox.open_tool('library')
+        elif kind == 'elf' and item['kind'] in ('elf', 'axf'):
             self.open_elf(path)
         elif kind in ('probe', 'boot') and item['kind'] in ('hex', 'bin'):
             self.owner._stage_firmware(path, kind)

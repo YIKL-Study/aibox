@@ -10,7 +10,19 @@ from aibox.core.debug_tools import number,count
 from aibox.core.firmware import load_image
 
 
-def run_flash(backend,firmware_path,port='',baud=115200,base=0x08000000,probe_id='',target='',timeout=300,cancel=None,startup=None,usb=None,frequency=None):
+def run_flash(backend, firmware_path, port='', baud=115200, base=0x08000000, probe_id='', target='',
+              timeout=300, cancel=None, startup=None, usb=None, frequency=None, board_id=''):
+    from aibox.core.firmware_library import Library
+
+    def program(private):
+        return _run_flash(backend, private, port=port, baud=baud, base=base, probe_id=probe_id, target=target,
+                          timeout=timeout, cancel=cancel, startup=startup, usb=usb, frequency=frequency)
+
+    return Library().flash(firmware_path, backend, program, board_id=board_id, base=base,
+                           probe_id=probe_id, port=port, target=target, cancel=cancel)
+
+
+def _run_flash(backend,firmware_path,port='',baud=115200,base=0x08000000,probe_id='',target='',timeout=300,cancel=None,startup=None,usb=None,frequency=None):
     from aibox.flash.preflight import validate_options
     validate_options(base=base, probe_id=probe_id or None, target=target or None, frequency=frequency)
     if frequency is not None and backend != 'daplink':

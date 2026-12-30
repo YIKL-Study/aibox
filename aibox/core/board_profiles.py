@@ -45,7 +45,9 @@ def validate_board(value):
         result['firmware'] = str(PurePosixPath(path))
     if 'flash' in result:
         flash = result['flash']
-        _keys(flash, ('backend', 'target', 'probe_id', 'frequency', 'base', 'timeout'), 'flash')
+        _keys(flash, ('backend', 'board_id', 'target', 'probe_id', 'frequency', 'base', 'timeout'), 'flash')
+        if 'board_id' in flash:
+            _line(flash['board_id'], '板卡编号', 128)
         if 'frequency' in flash:
             from aibox.core.debug_tools import count
             if flash.get('backend') != 'daplink':

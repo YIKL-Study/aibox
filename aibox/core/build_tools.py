@@ -160,6 +160,8 @@ def _run_build(p, result, log_dir, cancel, register, logger):
                 result['artifacts'].append(value)
             if result.get('artifact_scan_truncated'):
                 break
+    from aibox.core.firmware_library import archive_build
+    archive_build(result, cancel)
     result['artifacts'].sort(key=lambda item: item['path'])
     result['outputs'] = {kind: [item['path'] for item in result['artifacts'] if item['kind'] == kind] for kind in ('elf','axf','bin','hex','map')}
     result['elapsed_ms'] = (time.monotonic() - started) * 1000

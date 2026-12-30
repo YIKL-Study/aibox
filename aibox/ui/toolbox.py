@@ -21,7 +21,7 @@ _SECTION_GLYPHS = {
 }
 _TOOL_GLYPHS = {
     'terminal': 'terminal', 'linux': 'terminal', 'connections': 'network', 'plot': 'activity', 'panel': 'settings',
-    'flash': 'commands', 'esp': 'commands', 'firmware': 'file',
+    'flash': 'commands', 'esp': 'commands', 'firmware': 'file', 'library': 'file',
     'forward': 'network', 'iot': 'network', 'devices': 'chip', 'stm32': 'chip',
     'reports': 'file', 'serial_options': 'settings', 'dual_serial': 'serial',
     'build': 'chip', 'stm32_build': 'chip', 'gdb': 'activity', 'stm32_gdb': 'activity',
@@ -705,7 +705,7 @@ class ToolboxShell(QWidget):
         self.connection_status.set_entries([serial, forward, *states.values()])
         jobs = ['烧录'] if owner._flash_busy else []
         pages = [('虚拟串口', owner.simulator_page), ('调试任务', owner.automation_page), ('逐台测试', owner.production_page), ('调试接口', owner.debug_page),
-                 ('固件文件', owner.firmware_page), ('显示资源', owner.resources_page), ('HTTP/MQTT', owner.network_tools_page),
+                 ('固件版本库', owner.library_page), ('固件文件', owner.firmware_page), ('显示资源', owner.resources_page), ('HTTP/MQTT', owner.network_tools_page),
                  ('Modbus', owner.modbus_page), ('ESP', owner.esp_page), ('蓝牙', owner.ble_page), ('工具自检', owner.diagnostics_page)]
         pages += [('STM32/' + key, page) for key, page in owner.stm32_page.panels.items()]
         pages += [('Linux/' + key, getattr(owner.linux_page, key)) for key in ('command', 'files', 'logs', 'diagnostics')]

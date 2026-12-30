@@ -272,6 +272,7 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
             ("simulator", "虚拟串口设备", "串口", "从录制生成模拟任务，离线试发、分包、超时与断线测试。", self._build_simulator_page),
             ("panel", "设备控制面板", "串口", "导入 JSON，复用主串口监看数值、仪表和控制设备。", self._build_device_panel),
             ("connections", "共享连接", "AI 工作台", "复用本机 CLI 会话中的 BLE、SSH、GDB 连接。", self._build_connections_page),
+            ("library", "固件版本库", "固件工具", "保存固件、对比版本，按板卡查询烧录历史。", self._build_library_page),
             ("settings", "设置", "设置", "告警规则、协议帧解析和日志清理策略。", self._build_settings_page),
         ]
         for key, title, category, description, builder in pages:
@@ -329,6 +330,11 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
         self.data_page = DataToolsPage()
         self.data_page.send_requested.connect(self._stage_data_for_send)
         return self.data_page
+
+    def _build_library_page(self):
+        from aibox.ui.firmware_library import LibraryPage
+        self.library_page = LibraryPage(self)
+        return self.library_page
 
     def _build_firmware_page(self):
         self.firmware_page = FirmwarePage()
@@ -595,7 +601,14 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
             self.statusBar().showMessage(str(exc))
             return
         def check(done):
-            done(kind, DaplinkFlasher().check(path, check_target=kind == 'live', **options), '')
+            from aibox.ui.firmware_library import PREFIX, Library
+            if path.startswith(PREFIX):
+                with Library().checked(path[len(PREFIX):], base=options.get('base')) as (private, item):
+                    options['base'] = item['base']
+                    result = DaplinkFlasher().check(private, check_target=kind == 'live', **options)
+            else:
+                result = DaplinkFlasher().check(path, check_target=kind == 'live', **options)
+            done(kind, result, '')
         self._start_task(kind, check, '连接预检…' if kind == 'live' else '离线检查…',
                          self.btn_target_check if kind == 'live' else self.btn_flash_check)
 
@@ -664,7 +677,7 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
             widget.setEnabled(editable)
         self.combo_flasher.setEnabled(not locked)
         self.combo_boot.setEnabled(not locked)
-        for field in (self.programmer, self.btn_flash_check, self.btn_target_check, self.flash_input,
+        for field in (self.flash_board, self.programmer, self.btn_flash_check, self.btn_target_check, self.flash_input,
                       self.btn_flash_browse, self.btn_flash, self.btn_detect, self.btn_boot_flash):
             field.setEnabled(not locked)
 
@@ -735,6 +748,17 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
             self.flash_state.show_value('烧录完成', 'ok')
         else:
             self.flash_state.show_value('烧录失败', 'error')
+        record = self._task_params.get('record')
+        if record:
+            from aibox.ui.firmware_library import STATES
+            state = STATES[record['flash_state']]
+            if 'version_id' in record:
+                self.flash_log.appendPlainText(f"{state} · 版本 {record['version_id']} · 记录 #{record['flash_record_id']}")
+            else:
+                self.flash_log.appendPlainText(record['note'])
+            if result and record['flash_state'] in ('transferred', 'unverified'):
+                self.flash_state.show_value(state, 'accent')
+                self.statusBar().showMessage(state + ' 100% · 请打开串口验证设备运行状态')
         self.flash_log.appendPlainText(self.statusBar().currentMessage())
         # 串口 Boot 烧录结束 → 恢复读取线程接收
         if self._flash_serial_boot and self._reader is not None:
@@ -752,8 +776,13 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
         任务参数（烧录器名/端口/波特率）来自 handle_* 主线程预取的 _task_params（批9）。
         """
         p = getattr(self, "_task_params", None) or {}
-        return self._get_flasher(p.get("choice"), port=p.get("port"), baud=p.get("baud")).flash(
-            firmware_path, progress=progress_cb, **p.get('options', {}))
+        from aibox.core.firmware_library import flash_file
+        flasher = self._get_flasher(p.get("choice"), port=p.get("port"), baud=p.get("baud"))
+        version = p.get('version_id')
+        record = flash_file(flasher, None if version else firmware_path, progress_cb, p.get('options', {}),
+                            board_id=p.get('board_id', ''), version_id=version, port=p.get('port'))
+        p['record'] = record
+        return record['ok']
 
     def handle_flash(self):
         """烧录按钮（批9 后台线程）：进度经信号回主线程，期间互斥（AC-019/AC-020/AC-021/022）"""
@@ -767,11 +796,32 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
             self.statusBar().showMessage("请选择固件文件")
             return
         try:
+            from aibox.ui.firmware_library import Library, PREFIX, _base
             options = self.programmer.options()
-        except ValueError as exc:
+            board = self.flash_board.text().strip()
+            version = None
+            if fw.startswith(PREFIX):
+                import html
+                if not board:
+                    raise ValueError('重烧历史版本前请填写板卡编号')
+                version = fw[len(PREFIX):]
+                saved = Library().get(version)
+                if options.get('base', saved['base']) != saved['base']:
+                    raise ValueError('历史固件的基址已变更，请重新带入版本')
+                options['base'] = saved['base']
+                message = (f"确认向板卡 {board} 写入 {saved['label']}（{saved['filename']}）？\n"
+                           f"{_base(saved)} · {saved['size']} 字节\n"
+                           f"烧录器 {options.get('probe_id', '唯一已连接设备')} · 目标 {options.get('target', '自动')}\n"
+                           f"SHA-256 {saved['sha256']}\n现有固件可能被覆盖。")
+                if QMessageBox.question(self, '确认重新烧录', html.escape(message),
+                                        QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                    return
+        except Exception as exc:
             self.statusBar().showMessage(str(exc))
             return
         self._task_params = {
+            "board_id": board,
+            "version_id": version,
             "options": options,
             "choice": self.combo_flasher.currentData(),
             "port": self.port_box.currentText().strip(),
@@ -806,6 +856,7 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
             return
         # 主线程预取全部任务参数（工作线程不读任何控件）
         self._task_params = {
+            "board_id": self.flash_board.text().strip(),
             "choice": self.combo_boot.currentText(),
             "port": self.port_box.currentText().strip(),
             "baud": self.baud_box.currentText(),
@@ -1627,6 +1678,7 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
         flash = cfg.get("flash", {})
         self.boot_fw_input.setText(str(flash.get("boot_firmware", "")))
         self.flash_input.setText(str(flash.get("probe_firmware", "")))
+        self.flash_board.clear()
         self.programmer.restore(flash)
         self.combo_boot.setCurrentText(str(flash.get("boot_protocol", "")))
         probe_index = self.combo_flasher.findData(flash.get("probe_type", ""))
@@ -1843,6 +1895,7 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
             event.ignore()
             return
         self.data_page.shutdown()
+        self.library_page.shutdown()
         self.firmware_page.shutdown()
         self.calculators_page.shutdown()
         self.modbus_page.shutdown()

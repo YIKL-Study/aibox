@@ -373,6 +373,12 @@ class ToolPagesMixin:
 
         tab_flash = QWidget()
         layout = QVBoxLayout(tab_flash)
+        self.flash_board = QLineEdit()
+        self.flash_board.setMaxLength(128)
+        self.flash_board.setPlaceholderText('选填板卡唯一编号 · 历史版本重烧必填 · 换板时请核对')
+        self.flash_library = QPushButton('固件版本库')
+        self.flash_library.clicked.connect(lambda: self.toolbox.open_tool('library'))
+        layout.addLayout(row(QLabel('板卡编号'), self.flash_board, self.flash_library))
         probe = Section('芯片检测与烧录', 'chip', 'violet')
         self.combo_flasher = QComboBox()
         for backend in list_flashers():

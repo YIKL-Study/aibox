@@ -64,7 +64,11 @@ def main(argv=None, *, prog='aibox'):
 
     # flash 子命令：烧录固件（T6-2，AC-019/AC-022/AC-024；批8 串口协议）
     p_flash = sub.add_parser("flash", help="烧录固件到芯片（JSON 输出进度记录）", description=PROBE_SUPPORT)
-    p_flash.add_argument("--firmware", required=True, help="固件文件路径（.hex/.bin）")
+    source = p_flash.add_mutually_exclusive_group(required=True)
+    source.add_argument("--firmware", help="固件文件路径（.hex/.bin）")
+    source.add_argument("--version-id", help="本机固件库完整版本 ID")
+    p_flash.add_argument("--board", default='', help="记录的板卡唯一编号，历史重烧必填")
+    p_flash.add_argument("--confirm", action="store_true", help="确认写入历史版本")
     p_flash.add_argument("--flasher", default="daplink", help=flasher_help)
     p_flash.add_argument("--probe-id", help="完整的 pyOCD 烧录器 ID")
     p_flash.add_argument("--target", help="pyOCD 目标全名")
@@ -148,6 +152,8 @@ def main(argv=None, *, prog='aibox'):
     register_parser(sub)
     from aibox.cli.firmware import register_parser as register_firmware, run as run_firmware
     register_firmware(sub)
+    from aibox.cli import firmware_library
+    firmware_library.register_parser(sub)
     from aibox.cli.calculators import register_parser as register_calculators, run as run_calculators
     register_calculators(sub)
     from aibox.cli.workspace import register_parser as register_projects, run as run_projects
@@ -201,7 +207,7 @@ def main(argv=None, *, prog='aibox'):
         **dict.fromkeys(('build', 'crash', 'context', 'net', 'gdb'), run_stm32),
         'device': run_devices, 'diagnose': run_diagnostics, 'panel': device_panel.run, 'plot': acquisition.run, 'capture': acquisition.run, 'production': run_production,
         'debug': run_debug, 'codec': run_codec, 'protocol': run_protocol, 'can': run_can,
-        'lora': run_lora, 'ble': run_ble, 'data': run_data_tools, 'firmware': run_firmware,
+        'lora': run_lora, 'ble': run_ble, 'data': run_data_tools, 'firmware': run_firmware, 'library': firmware_library.run,
         'calc': run_calculators, 'project': run_projects, 'modbus': run_modbus, 'esp': run_esp,
         'http': run_network_tools, 'mqtt': run_network_tools, 'resource': run_resources,
         'task': run_automation, 'timeline': run_automation,
@@ -449,18 +455,28 @@ def _serial_command(args):
                        if getattr(args, k) is not None}
             if (options or args.check or args.check_target) and fl.name != 'daplink':
                 raise ValueError('烧录器参数及烧录前检查仅适用于 pyOCD')
+            from aibox.core.firmware_library import Library, flash_file
             if args.check or args.check_target:
-                print(json.dumps(fl.check(args.firmware, check_target=args.check_target, **options),
-                                 ensure_ascii=False))
+                if args.version_id is not None:
+                    with Library().checked(args.version_id, base=options.get('base')) as (private, saved):
+                        options['base'] = saved['base']
+                        check = fl.check(private, check_target=args.check_target, **options)
+                else:
+                    check = fl.check(args.firmware, check_target=args.check_target, **options)
+                print(json.dumps(check, ensure_ascii=False))
                 return 0
-            ok = fl.flash(args.firmware, progress=progress_log.append, **options)
+            if args.version_id is not None and not args.confirm:
+                raise ValueError('请先核对历史版本，再使用 --board 编号和 --confirm 确认重烧')
+            result = flash_file(fl, args.firmware, progress_log.append, options, board_id=args.board,
+                                version_id=args.version_id, port=args.port)
+            ok = result['ok']
         except Exception as exc:
             print(str(exc), file=sys.stderr)
             return 1
         if not ok:
             print("烧录失败: 目标中止或链路异常", file=sys.stderr)
             return 1
-        print(json.dumps({"ok": True, "progress": progress_log}, ensure_ascii=False))
+        print(json.dumps(dict(result, progress=progress_log), ensure_ascii=False))
         return 0
     return 1
 

@@ -156,3 +156,11 @@ Run from the project directory. Omit `--id` on `scan` to check all profiles. Enu
 Check `settings.stm32.build`, `settings.port`, `settings.baud` and `board_config`. Specify one build-relative BIN/HEX in `firmware`, a `flash.backend` and `verify` fields `boot`, `command`, `expect` and optional `timeout` (1–60 seconds). Omit `--parameters` to preview the returned `document` without writing a new project-relative task file.
 
 Review the build scripts, target, probe, address and serial command. Only run `python -m aibox task run verify.json --project board.aibox.json` when authorized to build, flash, reset as applicable and query the board. The generated flash step uses `firmware_from` to bind a fresh, hash-checked build artifact. The pyOCD backend uses readback and reset. XMODEM/YMODEM rely on the bootloader and listen on the same port without probe readback or reset. The task asserts the boot marker before sending the version command with CRLF. Check all four step results.
+
+## Firmware history
+
+- Use `aibox-cli library list` and `library show ID` to verify the local immutable copy. Compare with `library diff OLD NEW`. The file timestamp and Git HEAD describe provenance only. They do not establish a clean source tree.
+- Use a unique board ID for `library history --board BOARD` or `library last BOARD`. A probe and a serial port can be reused across boards. A serial Boot transfer, detect, standalone verification or unconfirmed attempt must never advance the last successful write. Check the running firmware separately.
+- For archived images, start with `flash --version-id ID --check`. Only attach with authorization. For a confirmed write, use the matching probe ID and `--board BOARD --confirm`. Never override the archived address.
+- ESP history stores the entire image set. Review every address, SHA-256 and target. Only after explicit approval use `esp flash --record-id N --board BOARD --chip CHIP --port PORT --confirm`. Do not reuse a previous serial port without checking.
+- Keep the local archive private. Do not upload firmware, logs, database files or device identifiers with the source code.

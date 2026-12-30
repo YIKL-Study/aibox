@@ -55,6 +55,7 @@ ROUTES = [
     Route('flash','flash','烧录器 / 串口 Boot','tools','固件工具',
           keywords='烧录 探头 pyOCD DAPLink CMSIS-DAP ST-Link STLink J-Link JLink Picoprobe XMODEM YMODEM'),
     Route('esp','esp','ESP 烧录','tools','固件工具',keywords='ESP32 ESP8266 esptool'),
+    Route('library','library','固件版本库','tools','固件工具',keywords='烧录历史 版本 比较 重烧 Git SHA256 BIN HEX 板卡'),
     Route('firmware','firmware','固件文件','tools','固件工具',keywords='BIN HEX 转换 合并 裁剪 填充 比较'),
     Route('gdb','stm32','GDB 调试','tools','MCU 调试','gdb',keywords='断点 单步 寄存器 内存'),
     Route('fault','stm32','ELF / HardFault','tools','MCU 调试','crash',keywords='故障 地址定位 PC LR 源码'),

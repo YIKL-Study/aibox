@@ -59,7 +59,23 @@ def build_commands(action, port, files=None, chip='auto', baud=460800, before='d
     return commands
 
 
-def run_esp(action, port, files=None, chip='auto', baud=460800, before='default_reset', after='hard_reset', verify=True,
+def run_esp(action, port, files=None, chip='auto', baud=460800, before='default_reset', after='hard_reset',
+            verify=True, limit=16 * 1024 * 1024, cancel=None, output=None, timeout=600, launcher=None,
+            board_id='', record_id=None, confirm=False):
+    def execute(selected):
+        return _run_esp(action, port, selected, chip=chip, baud=baud, before=before, after=after,
+                        verify=verify, limit=limit, cancel=cancel, output=output, timeout=timeout, launcher=launcher)
+
+    if action != 'flash':
+        if record_id is not None:
+            raise ValueError('历史记录仅适用于 ESP 烧录')
+        return execute(files)
+    from aibox.core.firmware_library import Library
+    return Library().flash_esp(files, execute, board_id=board_id, port=port, chip=chip, limit=limit,
+                               cancel=cancel, record_id=record_id, confirm=confirm)
+
+
+def _run_esp(action, port, files=None, chip='auto', baud=460800, before='default_reset', after='hard_reset', verify=True,
             limit=16 * 1024 * 1024, cancel=None, output=None, timeout=600, launcher=None):
     commands = build_commands(action, port, files, chip, baud, before, after, verify, limit)
     from aibox.core.runtime_info import serial_port_in_use
