@@ -28,7 +28,11 @@ def test_cli_detect_json_output(capsys, monkeypatch):
         def close():
             pass
 
-    monkeypatch.setattr(dl, "_open_session", lambda: FakeSession())
+    def open_for_detection(*, for_detection):
+        assert for_detection is True
+        return FakeSession()
+
+    monkeypatch.setattr(dl, "_open_session", open_for_detection)
     code = main(["detect"])
     out = capsys.readouterr().out
     data = json.loads(out)

@@ -131,7 +131,7 @@ python -m aibox task run task.json --log-dir "/actual/log/dir"
 
 Port, BIN address, chip and protocol must match the real board. `flash` uses `--firmware` and `--flasher`, **not** `--file`/`--type`; ESP separately uses repeated `--file ADDRESS BIN`. Serial XMODEM/YMODEM transfer requires a compatible target bootloader, not merely any STM32 ROM boot mode. Detection can interact with a probe/bootloader; don't call it an entirely passive OS enumeration. BLE scan is RF activity; `devices_list` does not scan BLE.
 
-The default `--flasher daplink` selects the pyOCD backend for DAPLink (CMSIS-DAP), ST-Link V2/V3, J-Link (requires the SEGGER driver) and Picoprobe. Existing commands and task backend IDs still work in 4.0.1. For a connection test or an explicit target, follow [the STM32 probe connection check](stm32.md#check-a-pyocd-probe-connection). Options for `detect` can differ from `flash`; check each command's own help.
+The default `--flasher daplink` selects the pyOCD backend for DAPLink (CMSIS-DAP), ST-Link V2/V3, J-Link (requires the SEGGER driver) and Picoprobe. Existing commands and task backend IDs still work in 4.0.2. Starting in 4.0.2, pyOCD detection uses attach mode. Detection and programming turn off automatic unlocking. Stop if a probe reports a locked target or a failed protection check. For a connection test or an explicit target, follow [the STM32 probe connection check](stm32.md#check-a-pyocd-probe-connection). Options for `detect` can differ from `flash`; check each command's own help.
 
 CLI BLE `services/read/write/listen` opens and closes a session per command. For subscribe-before-write use a BLE task or a persistent session. An accepted write, especially write-without-response, does not prove device-level execution.
 

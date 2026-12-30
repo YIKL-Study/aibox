@@ -17,11 +17,11 @@ from aibox.flash import daplink
 def sdk(monkeypatch, tmp_path):
     # Keep the actual Session constructor and context manager: these are the API boundary.
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PYOCD_PROJECT_DIR", str(tmp_path))
     monkeypatch.setattr(runtime_info, "_runtime_dir", lambda: tmp_path / "runtime")
-    monkeypatch.setattr(Session, "_get_config", lambda self: {})
-    monkeypatch.setattr(Session, "_load_user_script", lambda self: None)
     state = SimpleNamespace(sessions=[], enumerations=[], programs=[], reads=[],
-                            open_error=False, program_error=False, mismatch=False)
+                            open_error=False, program_error=False, mismatch=False,
+                            lock_status=False, register_reads=[])
 
     def opened(session):
         state.sessions.append(session)
@@ -43,8 +43,15 @@ def sdk(monkeypatch, tmp_path):
         def ready(self):
             assert state.probe.session.test_open, "target accessed before session.open()"
 
+        def is_locked(self):
+            self.ready()
+            if isinstance(state.lock_status, Exception):
+                raise state.lock_status
+            return state.lock_status
+
         def read32(self, address):
             self.ready()
+            state.register_reads.append(address)
             if board.target_type == "stm32g030f6px":
                 assert address == 0xE000ED00, "Explicit targets only need the ARM CPUID"
                 return 0x410CC601
@@ -119,6 +126,9 @@ def test_worker_uses_selected_probe_and_opens_before_programming(tmp_path, sdk, 
     session, = sdk.sessions
     assert session.probe is sdk.probe
     assert session.options.get("target_override") == (target or None)
+    assert session.options.get("auto_unlock") is False
+    assert session.options.get("connect_mode") == "halt"
+    assert session.options.get("resume_on_disconnect") is True
     assert sdk.programs == [(str(sdk.firmware), {"base_address": sdk.base})]
     assert sdk.reads == [(sdk.base, 65536), (sdk.base + 65536, 256)]
     assert_released(sdk)
@@ -160,6 +170,50 @@ def test_detection_opens_selected_stlink_and_releases_it(sdk):
     assert sdk.enumerations == [{}]
     session, = sdk.sessions
     assert session.probe is sdk.probe
+    assert session.options.get("connect_mode") == "attach"
+    assert session.options.get("resume_on_disconnect") is False
+    assert session.options.get("auto_unlock") is False
+    assert_released(sdk)
+
+
+def test_detection_protects_connection_settings_before_open(tmp_path, sdk):
+    # Use actual SDK options, including both per-probe and global configuration.
+    (tmp_path / "pyocd.yaml").write_text(
+        "auto_unlock: true\nresume_on_disconnect: true\nfrequency: 400000\n"
+        "probes:\n  STLINK-TEST-001:\n    connect_mode: under-reset\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "pyocd_user.py").write_text(
+        "from pathlib import Path\nPath('user-hook-ran').touch()\n", encoding="utf-8")
+    sdk.open_error = RuntimeError("Target not detected")
+    with pytest.raises(RuntimeError, match="无法连接目标芯片"):
+        daplink.DaplinkFlasher().detect(target="stm32g030f6px", probe_id=sdk.probe.unique_id)
+    session, = sdk.sessions
+    assert session.options.get("connect_mode") == "attach"
+    assert session.options.get("auto_unlock") is False
+    assert session.options.get("resume_on_disconnect") is False
+    assert session.options.get("frequency") == 400000
+    assert session.options.get("target_override") == "stm32g030f6px"
+    assert not (tmp_path / "user-hook-ran").exists()
+    assert not sdk.programs and not sdk.register_reads
+    assert_released(sdk)
+
+
+@pytest.mark.parametrize("status,reason", [(True, "已锁定"), (RuntimeError("lock read failed"), "lock read failed")])
+def test_lock_check_stops_before_chip_identification_or_programming(tmp_path, sdk, status, reason):
+    sdk.lock_status = status
+    flasher = daplink.DaplinkFlasher()
+    with pytest.raises(RuntimeError, match=reason) as detection:
+        flasher.detect()
+    with pytest.raises(RuntimeError, match=reason) as flashing:
+        flasher.flash(str(sdk.firmware))
+    code, result = run_worker(tmp_path, sdk)
+    assert code == 1 and not result["ok"] and "verified" not in result
+    assert str(detection.value) == str(flashing.value) == result["error"]
+    assert "ST-Link" in result["error"] and "自动解锁" in result["error"]
+    assert len(sdk.sessions) == 3
+    assert all(s.options.get("auto_unlock") is False for s in sdk.sessions)
+    assert not sdk.programs and not sdk.register_reads and not sdk.reads
     assert_released(sdk)
 
 
@@ -180,6 +234,9 @@ def test_detection_finds_g030_using_full_probe_id_and_pack(sdk, tmp_path):
     assert session.probe is sdk.probe
     assert session.options.get("target_override") == "stm32g030f6px"
     assert session.options.get("pack") == str(pack)
+    assert session.options.get("auto_unlock") is False
+    assert session.options.get("connect_mode") == "attach"
+    assert session.options.get("resume_on_disconnect") is False
     assert info["chip"] == "STM32G030F6PX"
     assert info["core"] == "Cortex-M0+"
     assert info["chip_source"] == "configured_target"
@@ -275,6 +332,10 @@ def test_unsupported_chip_is_distinct_from_a_missing_target(sdk):
 def test_legacy_flash_entry_opens_before_programming_and_verifies(sdk):
     sdk.base = 0x08000000
     assert daplink.DaplinkFlasher().flash(str(sdk.firmware))
+    session, = sdk.sessions
+    assert session.options.get("auto_unlock") is False
+    assert session.options.get("connect_mode") == "halt"
+    assert session.options.get("resume_on_disconnect") is True
     assert sdk.programs == [(str(sdk.firmware), {"base_address": sdk.base})]
     assert len(sdk.reads) == 2
     assert_released(sdk)

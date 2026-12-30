@@ -92,9 +92,11 @@ aibox-cli diagnose replay --input capture.log --request ping --reply pong --out 
 ]}
 ```
 
-## 4.0.1 · 烧录器检测
+## 4.0.2 · 烧录器检测
 
-`aibox-cli detect` 默认使用 pyOCD。兼容参数 `--flasher daplink` 适用于 DAPLink（CMSIS-DAP）、ST-Link V2/V3、J-Link（需 SEGGER 驱动）和 Picoprobe。先核对目标和操作授权，检测会连接芯片，可能改变其运行状态。
+`aibox-cli detect` 默认使用 pyOCD。兼容参数 `--flasher daplink` 适用于 DAPLink（CMSIS-DAP）、ST-Link V2/V3、J-Link（需 SEGGER 驱动）和 Picoprobe。先核对目标和操作授权。4.0.2 起，检测以 `attach` 模式连接芯片，跳过 pyOCD 工程用户脚本，不主动暂停、复位或在断开时恢复运行。目标初始化仍可能改变芯片状态。
+
+检测、直接烧录和自动化烧录均禁用 pyOCD 自动解锁。设备报告已锁定或读取保护状态失败时，保留原始提示并停止。不要改用复位、解锁、擦除或烧录来完成检测。部分芯片不提供保护状态查询，不能仅凭检测成功判断保护已关闭。
 
 收到「未检测到烧录器」时排查 USB、驱动和权限。收到「已检测到烧录器」时保留实际设备名，按后续提示区分设备占用、目标芯片连接和读取错误。只有检测成功才能报告已连通芯片。指定 `--target` 时，`chip_source` 为 `configured_target` 表示型号取自配置。检测授权只涵盖连接检查。详见 [STM32 连接检查](../.agents/skills/aibox/references/stm32.md#check-a-pyocd-probe-connection)。
 

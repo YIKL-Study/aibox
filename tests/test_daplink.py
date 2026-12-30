@@ -54,7 +54,12 @@ class FakeSession:
 def _patch_session(monkeypatch, target):
     """把模块内 _open_session 替换为返回 FakeSession 的桩"""
     fake = FakeSession(target)
-    monkeypatch.setattr(dl, "_open_session", lambda: fake)
+
+    def open_for_detection(*, for_detection):
+        assert for_detection is True
+        return fake
+
+    monkeypatch.setattr(dl, "_open_session", open_for_detection)
     return fake
 
 

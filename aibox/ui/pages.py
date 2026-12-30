@@ -356,7 +356,7 @@ class ToolPagesMixin:
 
     def _build_flash_page(self):
         from aibox.flash import flasher_label, list_flashers
-        from aibox.flash.daplink import PROBE_SUPPORT
+        from aibox.flash.daplink import DETECT_NOTE, PROBE_SUPPORT
 
         tab_flash = QWidget()
         layout = QVBoxLayout(tab_flash)
@@ -366,6 +366,7 @@ class ToolPagesMixin:
             if backend not in SERIAL_BOOT_PROTOCOLS:
                 self.combo_flasher.addItem(flasher_label(backend), backend)
         self.btn_detect = QPushButton('检测芯片')
+        self.btn_detect.setToolTip(DETECT_NOTE)
         set_button_icon(self.btn_detect, 'chip')
         self.btn_detect.clicked.connect(self.handle_detect)
         probe.body.addLayout(row(QLabel('烧录方式'), self.combo_flasher, self.btn_detect))

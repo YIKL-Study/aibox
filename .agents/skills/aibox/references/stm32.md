@@ -22,13 +22,17 @@ Use the same executable for detection. With a CLI whose help lists `--target`, p
 
 Use `--probe-id` with an exact pyOCD probe ID when more than one is attached. The `daplink` backend supports DAPLink (CMSIS-DAP), ST-Link V2/V3, J-Link (requires the SEGGER driver) and Picoprobe. If pyOCD cannot find the target in its built-in targets or local CMSIS-Pack cache, use `--pack` with the absolute path of a trusted local CMSIS Device Family Pack (`.pack`) for the chip. Available target names depend on the installed packs. Linux uses the same flags with the verified local `aibox-cli` path.
 
+In 4.0.2 and later, pyOCD detection uses `connect_mode=attach` and `resume_on_disconnect=False`. It skips project user scripts and does not request a halt or reset. Detection still connects to the target and its initialization can affect running firmware. Do not promise a passive inspection. On earlier versions, the SDK defaults may halt the target or attempt automatic unlocking on supported locked devices.
+
+Detection, direct programming and automated programming set `auto_unlock=False`. If the target reports a lock or a protection query fails, stop and report the diagnostic. Some targets cannot report protection status. A successful check does not prove that protection is disabled. Never use a reset, an unlock or an erase as a fallback for detection. Authorized programming can still erase and write flash.
+
 Starting in 4.0.1, report the stage that failed and the probe name from the diagnostic.
 
 - `未检测到烧录器` means no supported probe was found. Check the USB connection, drivers and permissions.
 - `已检测到烧录器` confirms host discovery only. If the message says `无法连接目标芯片`, check target power, reference voltage, GND, SWDIO and SWCLK, then the debug clock. For a busy probe, check active GDB and flash operations before taking any action.
 - Keep target configuration, register access, programming and readback errors distinct. Stop on failure and preserve the specific cause.
 
-A successful explicit-target result confirms the probe connection and ARM CPUID read. `chip_source: configured_target` means the chip field is the configured pyOCD target. The reported Flash capacity comes from its memory map. Detection connects to the target and may affect execution according to the pyOCD connection settings. A connection-test request does not authorize flashing.
+A successful explicit-target result confirms the probe connection and ARM CPUID read. `chip_source: configured_target` means the chip field is the configured pyOCD target. The reported Flash capacity comes from its memory map. A connection-test request does not authorize flashing.
 
 Earlier CLI builds can lack `--target`. If you see `multiple values for argument 'probe'`, record the executable, version and bundle commit or source module path and check for an older `aibox.cmd` or source checkout. If target selection is unavailable, report that limit and use native pyOCD for a connection check only when it is already available on the same host and within the requested scope. A native pyOCD success does not verify the aibox integration.
 

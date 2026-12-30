@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aibox"
-version = "4.0.1"
+version = "4.0.2"
 description = "aibox：串口、网络、曲线、烧录与 AI 协作"
 authors = [{ name = "YYYLLL嵌入式" }]
 requires-python = ">=3.10"

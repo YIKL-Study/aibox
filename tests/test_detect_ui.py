@@ -26,6 +26,7 @@ def test_flasher_select_present(qtbot):
     qtbot.addWidget(win)
     combo = win.combo_flasher
     assert combo.currentText() == "烧录器" and combo.currentData() == "daplink"
+    assert "自动解锁" in win.btn_detect.toolTip()
     assert win._collect_settings()["flash"]["probe_type"] == "daplink"
     assert win.combo_boot.currentText() == "xmodem"
     profile = win.devices_page.board_fields

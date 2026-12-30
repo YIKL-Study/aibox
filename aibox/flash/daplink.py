@@ -3,11 +3,13 @@
 检测流程：打开 pyOCD 会话 → 读 CPUID/DBGMCU_IDCODE/Flash 区 → 组装芯片信息。
 pyOCD 连接细节（探头枚举、SWD 协议）由 _open_session 封装，便于测试桩替换。
 """
+import os
 from contextlib import ExitStack
 
 from aibox.flash.base import Flasher, register_flasher
 
 PROBE_SUPPORT = "支持 DAPLink（CMSIS-DAP）、ST-Link V2/V3、J-Link（需 SEGGER 驱动）和 Picoprobe。"
+DETECT_NOTE = "pyOCD 检测会连接芯片，不主动请求暂停、复位或自动解锁。芯片初始化仍可能影响运行状态。"
 
 # ARM CPUID 寄存器 (0xE000ED00) PARTNO 字段 → 内核名（CMSIS 规范）
 # CPUID 位 [15:4] 为 PARTNO。
@@ -98,13 +100,14 @@ def reserve_probe(resources, probe_id=None, *, exact_id=True):
 
 
 def connect_probe(resources, probe, **options):
-    """只转换会话打开阶段的异常，保留后续写入和读回校验的独立错误。"""
+    """禁止连接时自动解锁，确认目标可访问后再交给检测或烧录流程。"""
     from pyocd.core import exceptions
     from pyocd.core.session import Session
 
     name = _probe_name(probe)
     try:
-        return resources.enter_context(Session(probe, auto_open=True, **options))
+        # On supported protected chips pyOCD can erase the target during open().
+        session = resources.enter_context(Session(probe, auto_open=True, auto_unlock=False, **options))
     except Exception as exc:
         reason = str(exc) or type(exc).__name__
         found = f"已检测到烧录器（{name}），"
@@ -121,12 +124,30 @@ def connect_probe(resources, probe, **options):
             message = f"但无法打开调试会话（{reason}）。"
         raise RuntimeError(found + message) from exc
 
+    # Some targets open successfully despite read protection. Do not try to
+    # identify or program them. The caller's ExitStack still owns the session.
+    try:
+        is_locked = getattr(session.target, "is_locked", None)
+        locked = is_locked() if callable(is_locked) else False
+    except Exception as exc:
+        raise RuntimeError(
+            f"已检测到烧录器（{name}），但无法确认芯片保护状态（{exc}）。已停止操作，未请求自动解锁。"
+        ) from exc
+    if locked:
+        raise RuntimeError(f"已检测到烧录器（{name}），但目标芯片已锁定。已停止操作，未请求自动解锁或擦除。")
+    return session
 
-def _open_session(*, target=None, probe_id=None, pack=None):
+
+def _open_session(*, target=None, probe_id=None, pack=None, for_detection=False):
     """校验参数后打开唯一匹配的烧录器，会话关闭时释放设备锁。"""
     from pathlib import Path
 
     options = {}
+    if for_detection:
+        # Keep target/pack and clock settings, but do not allow project hooks
+        # to change the detection policy before pyOCD connects. None triggers
+        # automatic discovery of pyocd_user.py, so supply an empty script.
+        options.update(connect_mode="attach", resume_on_disconnect=False, user_script=os.devnull)
     if target is not None:
         options["target_override"] = target
     if pack is not None:
@@ -195,7 +216,7 @@ class DaplinkFlasher(Flasher):
 
     def detect(self, **connection_options):
         """按可选的 target、probe_id 和 pack 参数检测烧录器和芯片。"""
-        session = _open_session(**connection_options)
+        session = _open_session(for_detection=True, **connection_options)
         try:
             target = session.target
             probe_desc = _probe_name(getattr(session, "probe", None))

@@ -70,11 +70,16 @@ def test_mqtt_real_protocol_subscribe_publish():
                         packet = struct.pack('>H',len(topic))+topic+payload
                         conn.sendall(bytes([0x30,len(packet)])+packet)
                     elif kind == 3:
-                        topic_len = int.from_bytes(data[:2],'big'); qos=(first>>1)&3
-                        pos=2+topic_len
+                        topic_len = int.from_bytes(data[:2], 'big')
+                        qos = (first >> 1) & 3
+                        pos = 2 + topic_len
                         if qos:
-                            mid=data[pos:pos+2]; conn.sendall(b'\x40\x02'+mid); pos+=2
+                            mid = data[pos:pos+2]
+                            pos += 2
+                        # publish() can return as soon as the client receives PUBACK.
                         received.append(data[pos:])
+                        if qos:
+                            conn.sendall(b'\x40\x02' + mid)
                     elif kind == 12: conn.sendall(b'\xd0\x00')
                     elif kind == 14: return
         except (EOFError,OSError): pass

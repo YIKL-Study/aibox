@@ -46,9 +46,10 @@ def main(argv=None, *, prog='aibox'):
                         help="持续跟随输出新行（Ctrl+C 退出，批19）")
 
     # detect 子命令：检测烧录器与目标芯片（T5-3，AC-018/AC-024）
-    from aibox.flash.daplink import PROBE_SUPPORT
+    from aibox.flash.daplink import DETECT_NOTE, PROBE_SUPPORT
     flasher_help = "默认使用 pyOCD 烧录器（参数值 daplink），串口 Boot 可选 ymodem 或 xmodem"
-    p_det = sub.add_parser("detect", help="检测烧录器与芯片信息（JSON 输出）", description=PROBE_SUPPORT)
+    p_det = sub.add_parser("detect", help="检测烧录器与芯片信息（JSON 输出）",
+                           description=f"{PROBE_SUPPORT} {DETECT_NOTE}")
     p_det.add_argument("--flasher", default="daplink", help=flasher_help)
     p_det.add_argument("--port", default=None,
                        help="串口烧录器（ymodem/xmodem）的端口，如 COM9")

@@ -1,16 +1,16 @@
 # aibox
 
-> YYYLLL嵌入式 · V4.0.1 · Python + PySide6 · Windows / Linux
+> YYYLLL嵌入式 · V4.0.2 · Python + PySide6 · Windows / Linux
 
 aibox 汇集串口、蓝牙、网络、固件烧录、协议分析、开发板终端和工程计算。通过图形界面手动操作，或让有本机命令执行权限的 AI 使用 `aibox-cli`。无需模型 API。
 
 ## 安装与启动
 
-首次使用可以按[源码运行步骤](#从源码运行与开发)启动。预编译包发布后可在 [Releases](https://github.com/YIKL-Study/aibox/releases) 下载并核对校验文件。下列文件名以 4.0.1 为例。
+首次使用可以按[源码运行步骤](#从源码运行与开发)启动。预编译包发布后可在 [Releases](https://github.com/YIKL-Study/aibox/releases) 下载并核对校验文件。下列文件名以 4.0.2 为例。
 
-- **Windows 离线安装版**。运行 `aibox-Setup-4.0.1-Windows-x64.exe`，默认安装到 `%LOCALAPPDATA%\Programs\aibox`，可选桌面快捷方式和用户 PATH。安装包内置运行依赖、当前使用指南、示例和 4.0.1 aibox Skill，无需下载服务器。安装后在新终端运行 `aibox-cli --version`。
-- **Windows 便携版**。完整解压 `aibox-4.0.1-Windows.zip`，双击 `aibox.exe`，或在解压目录执行 `.\aibox-cli.exe --help`。
-- **Linux 便携版**。解压 `aibox-4.0.1-Linux.tar.gz`，进入 aibox 目录运行 `./aibox` 或 `./aibox-cli --help`。GUI 需要图形环境及 Qt 系统库。
+- **Windows 离线安装版**。运行 `aibox-Setup-4.0.2-Windows-x64.exe`，默认安装到 `%LOCALAPPDATA%\Programs\aibox`，可选桌面快捷方式和用户 PATH。安装包内置运行依赖、当前使用指南、示例和 4.0.2 aibox Skill，无需下载服务器。安装后在新终端运行 `aibox-cli --version`。
+- **Windows 便携版**。完整解压 `aibox-4.0.2-Windows.zip`，双击 `aibox.exe`，或在解压目录执行 `.\aibox-cli.exe --help`。
+- **Linux 便携版**。解压 `aibox-4.0.2-Linux.tar.gz`，进入 aibox 目录运行 `./aibox` 或 `./aibox-cli --help`。GUI 需要图形环境及 Qt 系统库。
 
 安装版全局配置在 `%APPDATA%\aibox\config.json`，默认日志在 `%LOCALAPPDATA%\aibox\logs`。便携版与源码版沿用工作目录的 `config.json` 和 `logs`。工程的独立日志路径及显式 `--log-dir` 仍有效。换用安装版时请保留原便携目录，按需用工程菜单导入配置。覆盖安装或卸载前先关闭窗口，用 `aibox-cli session list` 查看会话并用 `session stop ID` 结束自己的会话。卸载保留用户配置和日志。
 
@@ -49,6 +49,8 @@ python -m aibox simulate run uart.json --task examples/simulator/check-at.json
 ```
 
 **执行前检查**　自动化页的「预检任务」或 `python -m aibox task preflight 任务.json` 可检查已解析的任务和本地输入文件。生成板卡流程时，启动和版本默认匹配完整行，版本查询默认追加 CRLF。设备只输出片段时，请明确选择「包含」。已有独立任务未指定 `match` 时仍按包含匹配。
+
+**4.0.2**　「检测芯片」和 `aibox-cli detect` 使用 pyOCD 附加模式，跳过工程用户脚本，不请求暂停、复位或在断开时恢复运行。检测和烧录都关闭了 pyOCD 自动解锁。若设备报告已锁定或读取保护状态失败，工具会停止操作。检测仍会连接目标，请留意芯片初始化对运行状态的影响。
 
 **4.0.1**　打开「工具中心 → 固件工具 → 烧录器 / 串口 Boot」，点击「检测芯片」。日志会区分「未检测到烧录器」和「已检测到烧录器，但无法连接目标芯片」，并显示设备报告的型号。支持 DAPLink（CMSIS-DAP）、ST-Link V2/V3、J-Link（需 SEGGER 驱动）和 Picoprobe。芯片支持取决于 pyOCD 和本机设备包。原有工程、任务和 `--flasher daplink` 命令可继续使用。详见[烧录步骤](docs/quickstart.md#8-烧录按芯片和下载协议选入口)。
 
@@ -132,8 +134,8 @@ Windows / Linux 分别原生构建，输出目录 `dist/aibox/`，其中包含 G
 ```powershell
 python -m tools.check_bundle dist/aibox --output package-check.json
 python -m tools.package_bundle dist/aibox --output artifacts
-python -m tools.build_installer artifacts/aibox-4.0.1-Windows.zip --output artifacts
-python -m tools.check_installer artifacts/aibox-Setup-4.0.1-Windows-x64.exe --output artifacts/installer-check.json
+python -m tools.build_installer artifacts/aibox-4.0.2-Windows.zip --output artifacts
+python -m tools.check_installer artifacts/aibox-Setup-4.0.2-Windows-x64.exe --output artifacts/installer-check.json
 ```
 
 最后一条命令在临时目录验证安装、覆盖安装、成品运行、卸载和数据保留，跳过快捷方式、注册表登记与 PATH 写入。构建工具与编译环境不随安装包分发。

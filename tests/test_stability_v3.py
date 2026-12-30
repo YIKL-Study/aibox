@@ -56,8 +56,9 @@ def test_native_probe_worker_public_pyocd_api_and_readback(tmp_path,monkeypatch)
     calls=[];probe=SimpleNamespace(unique_id='probe1')
     class Session:
         target=SimpleNamespace(read_memory_block8=lambda addr,size:b'ABCD'[:size])
-        def __init__(self,selected,*,auto_open,target_override):
+        def __init__(self,selected,*,auto_open,target_override,auto_unlock):
             assert selected is probe and auto_open is True
+            assert auto_unlock is False
             assert target_override=='stm32f103c8'
         def __enter__(self):return self
         def __exit__(self,*args):calls.append('closed')
