@@ -9,7 +9,9 @@ class SessionClient:
     def __init__(self, root, project=None):
         self.env = dict(os.environ, APPDATA=str(root), LOCALAPPDATA=str(root), PYTHONUTF8='1')
         opts = ['--project', str(project)] if project else ['--log-dir', str(root / '会话日志')]
-        self.info = self.command('start', *opts)['data']
+        result = self.command('start', *opts)
+        assert result['ok'], result.get('error', 'session start failed')
+        self.info = result['data']
         self.key = self.info['session_id']
 
     def command(self, *args, stdin=None):
@@ -34,4 +36,6 @@ class SessionClient:
         return self
 
     def __exit__(self, *args):
-        assert self.command('stop', self.key)['data']['stopped']
+        result = self.command('stop', self.key)
+        assert result['ok'], result.get('error', 'session stop failed')
+        assert result['data']['stopped']

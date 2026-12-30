@@ -13,7 +13,7 @@ MAX_INPUT = 1024**2
 MAX_RECORDS = 20000
 FORMATS = {'u8':'B','i8':'b','u16':'H','i16':'h','u32':'I','i32':'i','u64':'Q','i64':'q','f32':'f','f64':'d'}
 CHECKS = {**{k:v['width']//8 for k,v in CRC_PRESETS.items()}, 'SUM8':1,'XOR8':1,'LRC':1,'none':0}
-OPERATIONS = ('validate','decode','encode','stream','test','replay')
+OPERATIONS = ('validate','decode','encode','stream','test','replay','analyze')
 
 
 def integer(value, name, low, high):
@@ -261,6 +261,10 @@ class StreamParser:
 def execute(operation,data='',parameters=None,base_dir=None,cancel=None):
     if parameters is not None and not isinstance(parameters,dict):raise ValueError('parameters 须为对象')
     p=dict(parameters or {})
+    if operation == 'analyze':
+        from aibox.core.protocol_analysis import inspect, prepare
+        batch, name = prepare(data, p, base_dir, cancel)
+        return inspect(batch, name, cancel)
     object_keys(p,{'template','template_path','values','size','fill','chunks','cases','path','filters','offset','limit'},'parameters')
     allowed={'validate':set(),'decode':set(),'encode':{'values','size','fill'},'stream':{'chunks','offset','limit'},'test':{'cases'},'replay':{'path','filters','offset','limit'}}
     if operation not in OPERATIONS or set(p)-{'template','template_path'}-allowed.get(operation,set()):raise ValueError('未知协议操作或参数')

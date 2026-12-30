@@ -61,16 +61,16 @@ jobs:
         shell: pwsh
         run: |
           ./tools/installer/prepare_ci.ps1
-          python -m tools.build_installer aibox-4.7.0-Windows.zip --output .
+          python -m tools.build_installer aibox-4.8.0-Windows.zip --output .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m tools.check_installer aibox-Setup-4.7.0-Windows-x64.exe
+          python -m tools.check_installer aibox-Setup-4.8.0-Windows-x64.exe
       - uses: actions/upload-artifact@v4
         if: env.BUILD_PACKAGES == 'true'
         with:
-          name: aibox-4.7.0-${{ runner.os }}
+          name: aibox-4.8.0-${{ runner.os }}
           path: |
-            aibox-4.7.0-*.zip
-            aibox-4.7.0-*.tar.gz
-            aibox-4.7.0-*.sha256
-            aibox-Setup-4.7.0-Windows-x64.exe*
+            aibox-4.8.0-*.zip
+            aibox-4.8.0-*.tar.gz
+            aibox-4.8.0-*.sha256
+            aibox-Setup-4.8.0-Windows-x64.exe*
             installer-check.json

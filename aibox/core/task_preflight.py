@@ -157,6 +157,9 @@ def _inspect(kind, p, root, cancel):
     elif kind == 'debug' and p.get('operation') == 'scpi':
         from aibox.core.debug_tools import validate_scpi
         validate_scpi(**p.get('parameters', {}))
+    elif kind == 'protocol' and p.get('operation') == 'analyze':
+        from aibox.core.protocol_analysis import prepare
+        prepare(p.get('data', ''), p.get('parameters'), base_dir=root, cancel=cancel)
     elif kind in ('protocol', 'codec', 'debug', 'can', 'crash'):
         options = p.get('parameters', {})
         for name in ('path', 'template_path', 'dbc_path', 'elf'):

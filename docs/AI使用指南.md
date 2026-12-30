@@ -1,4 +1,28 @@
-# 通过 CLI 使用 aibox 4.7
+# 通过 CLI 使用 aibox 4.8
+
+## 4.8 · 通信协议分析
+
+打开「工具中心 → 设备与协议 → 协议分析助手」，点「载入示例」再点「分析样本」。也可以直接分析[这七帧传感器报文](../examples/protocol/measurements.txt)。
+
+```sh
+aibox-cli protocol analyze --input examples/protocol/measurements.txt
+aibox-cli protocol analyze --input examples/protocol/measurements.txt --output sensor-draft.json
+aibox-cli task run examples/tasks/analyze-frames.json
+```
+
+示例中，七帧都以 `AA 55` 开头。偏移量从 0 开始计算，偏移 2 的字节加 5 等于整帧长度。偏移 4 的两个字节按大端读取时由 254 递增至 260，帧尾符合小端 CRC-16/MODBUS，帧间隔中位数为 125 毫秒。可以在「逐字节变化」查看变化次数和取值范围，在「模板草稿」修改字段名称、单位换算和字节序，再点「验证全部样本」。
+
+**换成自己的数据**
+
+- 把同一种报文按每行一帧 HEX 粘贴进来。要计算间隔，每行都加递增或相等的秒数，例如 `0.125 | AA 55 01 02`。请提供多组不同内容和长度的完整帧。重复帧不会增加校验判断的独立证据。
+- 也可在「通用协议」中停止录制后点「使用当前录制」，或导入录制 JSONL。按来源、通道和方向筛到一条数据流。串口分块不一定是整帧，已知固定帧长时可指定字节数。拼帧使用最后一块的时间，禁止跨消息边界拼接。变长协议请先人工分帧。
+- CLI 对录制文件可用 `aibox-cli protocol analyze --input capture.jsonl --source serial --channel demo --direction RX --frame-size 8`，请替换实际筛选条件。自动化示例见[离线分析任务](../examples/tasks/analyze-frames.json)，用 `verification.passed` 判断样本是否全部通过。
+
+**如何判断候选是否可信**
+
+工具在本机比较共同前缀、长度关系、相邻数值变化和常用通信校验。至少三帧不同样本、至少 75% 的不同样本匹配，且匹配的校验值至少有两种，才列出校验候选。异常样本会保留。等长样本只能支持定长草稿，变长草稿要求稳定帧头和长度关系，只定义最短帧也有的字段。若没有可信的校验候选，草稿不检查校验。全部解码成功也不能证明字段含义、单位或算法正确，建议用另一批样本及设备手册复核。
+
+单次输入最多 2 MiB 文本、1024 帧、256 KiB 原始数据，每帧 1–4096 字节。逐字节变化和大小端统计覆盖最短帧的前 256 字节。分析在本地完成，不连接设备或模型服务。导出的模板只写入新文件。验证通过后也可点「带入通用协议」，确认后替换编辑器里的模板，保留原报文，不会自动发送。
 
 ## 4.7 · USB HID 调试
 

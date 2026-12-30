@@ -184,3 +184,11 @@ Plot cursors refer to positions in the last 500 matched RX rows, starting at one
 - Use `hid read` for Input reports and `hid get-feature` for Feature reports. Supply the intended ID and data length. A single exchange can specify its own `--input-id` and `--input-length` for the reply.
 - `hid write`, `hid exchange` and `hid set-feature` send commands. Confirm the exact bytes, target and side effects before any live write. A short write or timeout does not prove the device ignored it. Do not retry automatically.
 - Task type `hid` uses the same actions with snake_case fields. Inspect every returned report, not just the final hex string. Logs may contain private data.
+
+## Protocol analysis
+
+- Start with `aibox-cli protocol analyze --input examples/protocol/measurements.txt`. Accept one full HEX frame per line, optionally preceded by seconds and a vertical bar on every line. Use varied examples and include independent validation samples.
+- For a recorded JSONL stream, narrow the data using `--source`, `--channel` and `--direction RX` or `TX`. Use `--frame-size` in bytes only for known fixed-size frames. Do not treat transport chunks as reliable variable-length packet boundaries.
+- Inspect `warnings`, `distinct`, `length_candidates`, `checksum_candidates`, `endian`, `intervals` and `verification.failures`. Repeated frames do not add distinct evidence. A matching decoder may have no checksum. Verify units, field widths, scale and signs from the device specification.
+- Use `--output new-template.json` for a new file only after reviewing the result. This requires all samples to decode. Test against fresh examples before using the schema for any transmission. No data is sent by analysis.
+- Run `aibox-cli task run examples/tasks/analyze-frames.json` for a local workflow using `protocol` with operation `analyze`. Assert `verification.passed` explicitly. Input limits are 2 MiB of text, 1024 frames, 4096 bytes per frame and 256 KiB total decoded bytes.

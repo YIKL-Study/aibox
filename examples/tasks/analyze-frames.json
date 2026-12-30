@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "name": "离线分析传感器样本",
+  "steps": [
+    {
+      "id": "analysis",
+      "type": "protocol",
+      "params": {
+        "operation": "analyze",
+        "parameters": {
+          "path": "../protocol/measurements.txt"
+        }
+      }
+    },
+    {
+      "id": "fit",
+      "type": "assert",
+      "params": {
+        "source": "analysis.verification.passed",
+        "op": "eq",
+        "value": true
+      }
+    },
+    {
+      "id": "count",
+      "type": "assert",
+      "params": {
+        "source": "analysis.count",
+        "op": "eq",
+        "value": 7
+      }
+    }
+  ]
+}

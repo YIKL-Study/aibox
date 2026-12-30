@@ -22,7 +22,7 @@ DEFAULTS = {
     'snapshot': dict(seconds=10, limit=100), 'context': dict(parameters={}),
     'diagnose': dict(operation='environment'), 'monitor': dict(seconds=60, silence=30),
 }
-LABELS = dict(hid='USB HID', mark='标记', wait='等待', serial='串口', build='编译', flash='烧录',
+LABELS = dict(protocol='通用协议', hid='USB HID', mark='标记', wait='等待', serial='串口', build='编译', flash='烧录',
               snapshot='日志快照', context='上下文', diagnose='自检', monitor='板卡监测', **{'assert': '断言'})
 LABELS.update({'parallel': '并行设备', 'repeat': '定次循环', 'branch': '条件分支', 'try': '异常记录', 'fail': '停止并报错'})
 JSON_KEYS = {'branches', 'then', 'else', 'steps', 'on_error', 'parameters', 'startup', 'serial_params', 'usb', 'document', 'files', 'headers', 'headers_env',

@@ -114,7 +114,7 @@ def run(destination):
             assert win._assist_totals['RX'] == (0, 0)
             win.toolbox.open_tool('home')
             win.close();app.processEvents()
-            for name in ('data_page','firmware_page','calculators_page','modbus_page','esp_page','network_tools_page','resources_page','automation_page','timeline_page','ble_page','hid_page','library_page','lora_page','can_page','protocol_page','codec_page','debug_page','production_page','diagnostics_page','terminal_page','dual_serial_page','stm32_page','linux_page','devices_page'):
+            for name in ('data_page','firmware_page','calculators_page','modbus_page','esp_page','network_tools_page','resources_page','automation_page','timeline_page','ble_page','hid_page','library_page','lora_page','can_page','protocol_page','analysis_page','codec_page','debug_page','production_page','diagnostics_page','terminal_page','dual_serial_page','stm32_page','linux_page','devices_page'):
                 getattr(win,name).shutdown()
             for name in ('forward_page','reports_page','toolbox'):getattr(win,name).shutdown()
             win.shutdown();win.close_workspace_resources();writer.close()

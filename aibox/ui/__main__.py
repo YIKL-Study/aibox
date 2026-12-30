@@ -73,6 +73,7 @@ def run():
     win.ble_page.shutdown()
     win.lora_page.shutdown()
     win.can_page.shutdown()
+    win.analysis_page.shutdown()
     win.protocol_page.shutdown()
     win.codec_page.shutdown()
     win.debug_page.shutdown()

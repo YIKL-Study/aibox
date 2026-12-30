@@ -67,6 +67,7 @@ ROUTES = [
     Route('ble','ble','蓝牙 BLE','tools','设备与协议',keywords='GATT 通知 扫描 读写'),
     Route('lora','lora','LoRa / LoRaWAN','tools','设备与协议',keywords='解码 组帧 空中时间 串口模块'),
     Route('can','can','CAN / DBC 离线工具','tools','设备与协议',keywords='CAN FD J1939 回放 信号'),
+    Route('analysis','analysis','协议分析助手','tools','设备与协议',keywords='自动分析 帧长 帧头 样本 校验 CRC 字段 大小端 录制 JSONL HEX'),
     Route('protocol','protocol','通用协议','tools','设备与协议',keywords='组帧 字段 校验 录制 回放'),
     Route('data','data','数据转换与校验','tools','数据解析与校验',keywords='进制 大小端 浮点 CRC SUM XOR 哈希'),
     Route('codec','codec','Matter TLV / CBOR','tools','数据解析与校验',keywords='离线 解码 编码'),
