@@ -69,7 +69,8 @@ def bench(qtbot, tmp_path, monkeypatch):
         window = MainWindow(cfg=MemoryStore())
         windows.append(window)
         qtbot.addWidget(window)
-        window.ble_page.timer.stop()
+        # Exercise notification cursors with the test clock and explicit poll calls.
+        window.ble_page.timer.blockSignals(True)
         window.toolbox.open_tool('connections')
         panel = window.shared_connections
         qtbot.waitUntil(lambda: not panel.reader.active)

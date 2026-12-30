@@ -188,7 +188,8 @@ def main(argv=None, *, prog='aibox'):
     register_diagnostics(sub)
     from aibox.cli import acquisition
     acquisition.register_parser(sub)
-    from aibox.cli import device_panel, usb_hid
+    from aibox.cli import device_panel, usb_hid, updates
+    updates.register_parser(sub)
     usb_hid.register_parser(sub)
     device_panel.register_parser(sub)
     from aibox.cli.device_profiles import register_parser as register_devices, run as run_devices
@@ -203,6 +204,7 @@ def main(argv=None, *, prog='aibox'):
     activity.register_parser(sub)
     args = parser.parse_args(argv)
     handlers = {
+        'update': updates.run,
         'simulate': serial_simulator.run,
         'activity': activity.run, 'session': session.run, 'linux': run_linux,
         **dict.fromkeys(('build', 'crash', 'context', 'net', 'gdb'), run_stm32),

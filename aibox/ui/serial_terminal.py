@@ -24,8 +24,22 @@ class TerminalWidget(QAbstractScrollArea):
         self.setFocusPolicy(Qt.StrongFocus);self.setAttribute(Qt.WA_InputMethodEnabled,True);self.viewport().setFocusProxy(self);self.setMinimumSize(320,180)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff);self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn);self.verticalScrollBar().valueChanged.connect(self.viewport().update)
         self._font=QFontDatabase.systemFont(QFontDatabase.FixedFont);self.set_font_size(12)
-        self.timer=QTimer(self);self.timer.setInterval(500);self.timer.timeout.connect(self.blink);self.timer.start()
+        self.timer = QTimer(self)
+        self.timer.setInterval(500)
+        self.timer.timeout.connect(self.blink)
+        self._blink_enabled = True
         self.sync()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._blink_enabled:
+            self._blink = True
+            self.timer.start()
+
+    def hideEvent(self, event):
+        self.timer.stop()
+        super().hideEvent(event)
+
     def set_font_size(self,size):
         self._font.setPointSize(size);self._font.setStyleHint(QFont.TypeWriter);self._font.setFixedPitch(True)
         metrics=QFontMetricsF(self._font);self.cell_w=max(1,math.ceil(metrics.horizontalAdvance('M')));self.cell_h=max(1,math.ceil(metrics.height()));self.ascent=metrics.ascent();self.fonts={};self.fit_grid();self.viewport().update()
@@ -142,7 +156,9 @@ class TerminalWidget(QAbstractScrollArea):
         if query==Qt.ImSurroundingText:return ''
         if query in (Qt.ImCursorPosition,Qt.ImAnchorPosition):return 0
         return super().inputMethodQuery(query)
-    def shutdown(self):self.timer.stop()
+    def shutdown(self):
+        self._blink_enabled = False
+        self.timer.stop()
 
 
 class SerialTerminalPage(QWidget):
@@ -178,7 +194,29 @@ class SerialTerminalPage(QWidget):
         self.encoding.currentTextChanged.connect(self.change_encoding);self.font_size.valueChanged.connect(self.terminal.set_font_size)
         self.enter.currentTextChanged.connect(lambda value:setattr(self.terminal,'enter',value));self.backspace.currentTextChanged.connect(lambda value:setattr(self.terminal,'backspace',value))
         self.auto_size.toggled.connect(self.change_auto_size)
-        self.timer=QTimer(self);self.timer.setInterval(20);self.timer.timeout.connect(self.tick);self.timer.start();self.grid_changed(self.terminal.model.screen.columns,self.terminal.model.screen.lines)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.tick)
+        self.grid_changed(self.terminal.model.screen.columns, self.terminal.model.screen.lines)
+
+    def _schedule(self):
+        # Connected terminals must still consume bytes when another tool is shown.
+        if self._closed or (self._session is None and not self.isVisible()):
+            self.timer.stop()
+            return
+        interval = 20 if self._session is not None else 200
+        if not self.timer.isActive() or self.timer.interval() != interval:
+            self.timer.start(interval)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._closed:
+            self.controls()
+            self._schedule()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self._schedule()
+
     def refresh_ports(self):
         self.owner.handle_refresh_ports();current=self.owner.port_box.currentText();self.port.blockSignals(True);self.port.clear();self.port.addItems([self.owner.port_box.itemText(i) for i in range(self.owner.port_box.count())]);self.port.setCurrentText(current);self.port.blockSignals(False)
     def toggle_connection(self):
@@ -212,9 +250,10 @@ class SerialTerminalPage(QWidget):
         for editor in self.parameters:editor.setEnabled(not connected and not closing and not locked)
     def session_started(self,sender,channel):
         self.outgoing.clear();self.outgoing_bytes=0;self._sending=False
-        self._session=sender;self.inbox.reset(sender);self.terminal.reset();self.status.setText('已连接 '+channel.rsplit('/',1)[0]+'；Ctrl+C 发送中断，Ctrl+Shift+C/V 复制/粘贴。')
+        self._session=sender;self.inbox.reset(sender);self._schedule();self.terminal.reset();self.status.setText('已连接 '+channel.rsplit('/',1)[0]+'；Ctrl+C 发送中断，Ctrl+Shift+C/V 复制/粘贴。')
     def session_stopped(self):
         self._session=None;self.inbox.reset()
+        self._schedule()
         self.outgoing.clear();self.outgoing_bytes=0;self._sending=False
         if not self._closed:self.status.setText('串口已断开，终端屏幕保留。')
     def accept(self,sender,raw):self.inbox.push(sender,raw)

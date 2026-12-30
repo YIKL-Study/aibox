@@ -2,9 +2,9 @@
 from PySide6.QtCore import Qt, QTimer, QSize
 from PySide6.QtGui import QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QGridLayout, QHeaderView, QHBoxLayout, QLabel,
-    QDialog, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QScrollArea,
+    QLineEdit, QListWidget, QListWidgetItem, QPushButton, QScrollArea,
     QSizePolicy, QStackedWidget, QToolButton, QTabBar, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
-from aibox import __author__, __version__
+from aibox import __version__
 from aibox.ui.data_highlight import DataHighlighter
 from aibox.ui.presentation import network_status
 from aibox.ui.panels import Badge, Section, hint, primary, row
@@ -153,6 +153,7 @@ class ToolboxShell(QWidget):
             button.setAccessibleName(title)
             button.setProperty('rail', True)
             if key == 'about':
+                button.setToolTip(title + ' · 检查更新')
                 button.clicked.connect(self._about)
             else:
                 button.setCheckable(True)
@@ -242,25 +243,8 @@ class ToolboxShell(QWidget):
         self.timer = QTimer(self); self.timer.setInterval(1000); self.timer.timeout.connect(self.refresh_status); self.timer.start()
 
     def _about(self):
-        import platform
-        from PySide6.QtCore import qVersion
-
-        dialog = QDialog(self)
-        dialog.setWindowTitle('关于 aibox')
-        dialog.setMinimumWidth(420)
-        layout = QVBoxLayout(dialog)
-        about = Section('aibox', 'chip', 'accent', Badge('v' + __version__, 'accent'))
-        about.body.addWidget(label(__author__, muted=True))
-        about.body.addWidget(hint('串口调试、设备验证与固件工具。外部 AI 可通过 aibox-cli 使用同一套工具。'))
-        runtime = [platform.system(), 'Python ' + platform.python_version(), 'Qt ' + qVersion()]
-        about.body.addLayout(row(Badge(runtime[0], 'violet'), Badge(runtime[1], 'rx'), Badge(runtime[2], 'tx'), None))
-        layout.addWidget(about)
-        copy = QPushButton('复制版本信息')
-        version = 'aibox ' + __version__ + '\n' + ' · '.join(runtime)
-        copy.clicked.connect(lambda: QApplication.clipboard().setText(version))
-        close = primary(QPushButton('关闭'))
-        close.clicked.connect(dialog.accept)
-        layout.addLayout(row(copy, None, close))
+        from aibox.ui.updates import AboutDialog
+        dialog = AboutDialog(self)
         dialog.exec()
         dialog.deleteLater()
 
@@ -281,7 +265,7 @@ class ToolboxShell(QWidget):
         for item in self._items.values():
             item.setText(0, '' if collapse else item.toolTip(0))
         for button in self.rail_buttons.values():
-            button.setText('' if collapse else button.toolTip())
+            button.setText('' if collapse else button.accessibleName())
         if self._ready:
             self.navigation.style().unpolish(self.navigation)
             self.navigation.style().polish(self.navigation)

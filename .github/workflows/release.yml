@@ -2,7 +2,7 @@
 "on":
   "push":
     "branches":
-      - "release/v4.8.0"
+      - "release/v4.9.0"
   "workflow_dispatch": {}
 "permissions":
   "contents": "read"
@@ -36,7 +36,7 @@
             if (!['ahead','identical'].includes(comparison.status)) throw new Error('Release source must already be merged into main');
             const file = (await github.rest.repos.getContent({...scope, path:'aibox/__init__.py', ref:source})).data;
             const version = Buffer.from(file.content, 'base64').toString('utf8').match(/__version__\s*=\s*"([^"]+)"/)?.[1];
-            if (version !== '4.8.0') throw new Error('This release workflow is for 4.8.0');
+            if (version !== '4.9.0') throw new Error('This release workflow is for 4.9.0');
             const tag = 'v' + version;
             if (context.eventName === 'push' && context.ref !== 'refs/heads/release/' + tag) throw new Error('Release branch/version mismatch');
             let ref;
@@ -44,8 +44,12 @@
             catch (error) { if(error.status !== 404) throw error; }
             if (ref && ref.object.sha !== source) throw new Error('Release tag points to another commit');
             const notes = [
-              'aibox 4.8.0 提供 Windows x64 离线安装程序与 Windows / Linux 便携包。',
+              'aibox 4.9.0 提供 Windows x64 离线安装程序与 Windows / Linux 便携包。',
               '',
+              '- 新增手动检查正式版、阅读更新说明和打开 GitHub 发布页的入口，支持 CLI 查询。',
+              '- 暂停未使用页面的高频轮询，保留后台连接、协议录制和回放，改善串口终端首次显示与缩放。',
+              '',
+              '4.8 系列功能',
               '- 协议分析助手从 HEX 和录制 JSONL 生成可编辑的候选协议模板。',
               '- 可逐帧核对异常样本、导出新模板并带入通用协议。CLI 和任务支持本地分析。',
               '',
@@ -88,9 +92,9 @@
               '- 安装版的用户配置与日志独立保留。升级或卸载前关闭 GUI 和 CLI 会话。',
               '- 安装包和便携包的源码提交为 ' + source + '。',
               '',
-              'Windows 运行 aibox-Setup-4.8.0-Windows-x64.exe，或完整解压 ZIP 并保留 _internal 目录。',
+              'Windows 运行 aibox-Setup-4.9.0-Windows-x64.exe，或完整解压 ZIP 并保留 _internal 目录。',
               '使用 aibox.exe 打开界面，通过 aibox-cli.exe --help 查看命令。',
-              'Linux：tar -xzf aibox-4.8.0-Linux.tar.gz 后进入 aibox 目录，运行 ./aibox 或 ./aibox-cli --help。',
+              'Linux：tar -xzf aibox-4.9.0-Linux.tar.gz 后进入 aibox 目录，运行 ./aibox 或 ./aibox-cli --help。',
               '',
               '附 SHA256 校验文件和各平台验证报告。验证包含全量回归、30 秒离线稳定性检查及成品自检。'
             ].join('\n');
@@ -215,9 +219,9 @@
         "shell": "pwsh"
         "run": |
           ./tools/installer/prepare_ci.ps1
-          python -m tools.build_installer release-output/aibox-4.8.0-Windows.zip --output release-output
+          python -m tools.build_installer release-output/aibox-4.9.0-Windows.zip --output release-output
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m tools.check_installer release-output/aibox-Setup-4.8.0-Windows-x64.exe
+          python -m tools.check_installer release-output/aibox-Setup-4.9.0-Windows-x64.exe
       -
         "name": "Verify extracted archive in a fresh directory"
         "shell": "python"
@@ -226,11 +230,11 @@
           root = pathlib.Path('release-unpacked')
           root.mkdir()
           if sys.platform == 'win32':
-              archive = pathlib.Path('release-output/aibox-4.8.0-Windows.zip')
+              archive = pathlib.Path('release-output/aibox-4.9.0-Windows.zip')
               with zipfile.ZipFile(archive) as stream:
                   stream.extractall(root)
           else:
-              archive = pathlib.Path('release-output/aibox-4.8.0-Linux.tar.gz')
+              archive = pathlib.Path('release-output/aibox-4.9.0-Linux.tar.gz')
               with tarfile.open(archive) as stream:
                   stream.extractall(root, filter='data')
           subprocess.run([sys.executable, '-m', 'tools.check_bundle', str(root / 'aibox'),
@@ -242,7 +246,7 @@
           import hashlib, importlib.metadata, json, os, pathlib, sys, xml.etree.ElementTree as ET
           platform = 'Windows' if sys.platform == 'win32' else 'Linux'
           suffix = '.zip' if platform == 'Windows' else '.tar.gz'
-          archive = pathlib.Path('release-output') / ('aibox-4.8.0-' + platform + suffix)
+          archive = pathlib.Path('release-output') / ('aibox-4.9.0-' + platform + suffix)
           with archive.open('rb') as stream:
               digest = hashlib.file_digest(stream, 'sha256').hexdigest()
           assert pathlib.Path(str(archive)+'.sha256').read_text().split()[0] == digest
@@ -256,9 +260,9 @@
           soak, bundle, unpacked = load('stability-check.json'), load('package-check.json'), load('extracted-package-check.json')
           assert all(value['status'] == 'passed' for value in (soak, bundle, unpacked))
           info = load('release-unpacked/aibox/bundle-info.json')
-          assert info['commit'] == os.environ['SOURCE_SHA'] and info['version'] == '4.8.0'
+          assert info['commit'] == os.environ['SOURCE_SHA'] and info['version'] == '4.9.0'
           assert importlib.metadata.version('pyocd') == '0.46.1'
-          report = dict(version='4.8.0', platform=platform, source_commit=os.environ['SOURCE_SHA'],
+          report = dict(version='4.9.0', platform=platform, source_commit=os.environ['SOURCE_SHA'],
                         python=sys.version, pyocd=importlib.metadata.version('pyocd'), tests=tests,
                         offline_soak=soak, frozen_bundle=bundle, extracted_bundle=unpacked,
                         archive=dict(name=archive.name, bytes=archive.stat().st_size, sha256=digest),
@@ -268,7 +272,7 @@
               assert report['installer']['status'] == 'passed'
               assert report['installer']['payload']['zip_sha256'] == digest
               assert report['installer']['payload']['files_compared'] > 0
-          target = archive.parent / ('aibox-4.8.0-' + platform + '-validation.json')
+          target = archive.parent / ('aibox-4.9.0-' + platform + '-validation.json')
           target.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
           print(json.dumps(dict(platform=platform, tests=tests, archive=report['archive']), ensure_ascii=True))
       -
@@ -280,7 +284,7 @@
 
           skill = pathlib.Path('.agents/skills/aibox')
           unpacked = pathlib.Path('release-unpacked/aibox') / skill
-          archive = pathlib.Path('release-output/aibox-skill-4.8.0.zip')
+          archive = pathlib.Path('release-output/aibox-skill-4.9.0.zip')
           files = [skill / 'SKILL.md', *sorted((skill / 'references').glob('*.md'))]
           assert skill / 'references/interfaces.md' in files
           expected = {}
@@ -312,11 +316,11 @@
             const release = (await github.rest.repos.getRelease({...scope, release_id:releaseId})).data;
             if (!release.draft || release.target_commitish !== process.env.SOURCE_SHA) throw new Error('Draft source changed');
             const platform = process.platform === 'win32' ? 'Windows' : 'Linux';
-            const prefix = 'aibox-4.8.0-' + platform;
+            const prefix = 'aibox-4.9.0-' + platform;
             const archive = prefix + (platform === 'Windows' ? '.zip' : '.tar.gz');
             const expected = [archive, archive+'.sha256', prefix+'-validation.json'];
-            if (platform === 'Windows') expected.push('aibox-Setup-4.8.0-Windows-x64.exe','aibox-Setup-4.8.0-Windows-x64.exe.sha256');
-            if (platform === 'Linux') expected.push('aibox-skill-4.8.0.zip','aibox-skill-4.8.0.zip.sha256');
+            if (platform === 'Windows') expected.push('aibox-Setup-4.9.0-Windows-x64.exe','aibox-Setup-4.9.0-Windows-x64.exe.sha256');
+            if (platform === 'Linux') expected.push('aibox-skill-4.9.0.zip','aibox-skill-4.9.0.zip.sha256');
             for (const name of expected) {
               const file = path.join('release-output', name);
               if (!fs.statSync(file).isFile()) throw new Error('Missing release file: '+name);
@@ -370,7 +374,7 @@
             }
             const reports = [];
             for (const platform of ['Windows','Linux']) {
-              const prefix = 'aibox-4.8.0-'+platform;
+              const prefix = 'aibox-4.9.0-'+platform;
               const archiveName = prefix + (platform === 'Windows' ? '.zip' : '.tar.gz');
               const asset = release.assets.find(a=>a.name===archiveName);
               const checksum = release.assets.find(a=>a.name===archiveName+'.sha256');
@@ -378,7 +382,7 @@
               if (!asset || !checksum || !validation || [asset,checksum,validation].some(a=>a.state!=='uploaded')) throw new Error('Missing platform assets');
               const report = JSON.parse(await textAsset(validation));
               const digest = (await textAsset(checksum)).trim().split(/\s+/)[0];
-              if (report.source_commit !== source || report.version !== '4.8.0' || report.platform !== platform
+              if (report.source_commit !== source || report.version !== '4.9.0' || report.platform !== platform
                   || report.pyocd !== '0.46.1' || report.tests.tests < 1000 || report.tests.failures || report.tests.errors
                   || report.offline_soak.status !== 'passed' || report.frozen_bundle.status !== 'passed'
                   || report.extracted_bundle.status !== 'passed' || report.archive.name !== archiveName
@@ -387,10 +391,10 @@
                   || (asset.digest && asset.digest !== 'sha256:'+digest)) throw new Error('Platform verification failed: '+platform);
               reports.push(report);
             }
-            const skill = release.assets.find(a => a.name === 'aibox-skill-4.8.0.zip');
-            const skillChecksum = release.assets.find(a => a.name === 'aibox-skill-4.8.0.zip.sha256');
-            const setup = release.assets.find(a => a.name === 'aibox-Setup-4.8.0-Windows-x64.exe');
-            const setupHash = release.assets.find(a => a.name === 'aibox-Setup-4.8.0-Windows-x64.exe.sha256');
+            const skill = release.assets.find(a => a.name === 'aibox-skill-4.9.0.zip');
+            const skillChecksum = release.assets.find(a => a.name === 'aibox-skill-4.9.0.zip.sha256');
+            const setup = release.assets.find(a => a.name === 'aibox-Setup-4.9.0-Windows-x64.exe');
+            const setupHash = release.assets.find(a => a.name === 'aibox-Setup-4.9.0-Windows-x64.exe.sha256');
             const checked = reports.find(r => r.platform === 'Windows').installer;
             if (!setup || !setupHash || setup.state !== 'uploaded' || setupHash.state !== 'uploaded'
                 || checked.status !== 'passed' || (await textAsset(setupHash)).trim().split(/\s+/)[0] !== checked.sha256
@@ -417,7 +421,7 @@
             })).data;
             if (release.draft) throw new Error('Release was not published');
             core.info('PUBLISHED_RELEASE '+JSON.stringify({url:release.html_url, source, assets:release.assets.map(a=>({name:a.name,url:a.browser_download_url,size:a.size}))}));
-            await core.summary.addHeading('aibox 4.8.0 released')
+            await core.summary.addHeading('aibox 4.9.0 released')
               .addLink('Download Windows/Linux packages', release.html_url).addEOL()
               .addCodeBlock(JSON.stringify(reports.map(r=>({platform:r.platform, tests:r.tests, source:r.source_commit})), null, 2), 'json').write();
       -
@@ -427,7 +431,7 @@
           "script": |
             const scope = {owner:context.repo.owner, repo:context.repo.repo};
             const source = process.env.SOURCE_SHA;
-            const candidates = ['release/v4.8.0'];
+            const candidates = ['release/v4.9.0'];
             const pulls = await github.paginate(github.rest.pulls.list,{...scope,state:'open',per_page:100});
             for (const name of candidates) {
               try {

@@ -77,13 +77,36 @@ class ProtocolPage(TaskPage):
             highlight(editor)
         layout.addWidget(split(inputs, results, (11, 9)), 1)
         layout.addWidget(hint('回放只更新本地视图。组帧后可以带到串口发送区，实际发送需单独操作。'))
-        self.timer=QTimer(self);self.timer.setInterval(50);self.timer.timeout.connect(self.tick);self.timer.start();self.activity_changed.connect(self.controls);self.controls()
+        self.timer = QTimer(self)
+        self.timer.setInterval(50)
+        self.timer.timeout.connect(self.tick)
+        self._displayed_capture = None
+        self._displayed_controls = None
+        self.activity_changed.connect(self.controls)
+        self.controls()
 
     @property
     def engaged(self):return self.active or self.capture.status()['active'] or self.replay_clock.playing
 
     def controls(self):
-        capturing=self.capture.status()['active'];locked=self.active or capturing or self.replay_clock.playing
+        status = self.capture.status()
+        capturing, playing = status['active'], self.replay_clock.playing
+        if not self._closed and (capturing or playing):
+            if not self.timer.isActive():
+                self.timer.start()
+        else:
+            self.timer.stop()
+        if self._displayed_capture != status:
+            self._displayed_capture = status
+            detail = status['error'] or ('进行中' if capturing else '已停止')
+            self.capture_status.setText(f"录制：{status['records']} 块 / {status['bytes']} 字节 · {detail}")
+            set_tone(self.capture_status, 'error' if status['error'] else 'ok' if capturing else 'muted')
+        state = (self.active, capturing, playing, bool(self.records))
+        if self._displayed_controls == state:
+            return
+        self._displayed_controls = state
+        self.play_button.setText('暂停' if playing else '播放')
+        locked = self.active or capturing or playing
         for editor in (self.template,self.template_path,self.packet,self.values,self.cases,self.record_path,self.source,self.direction):editor.setEnabled(not locked)
         self.cancel_button.setEnabled(self.active)
         self.record_button.setEnabled(not self.active and not self.replay_clock.playing)
@@ -230,8 +253,6 @@ class ProtocolPage(TaskPage):
 
     def tick(self):
         if self._closed:return
-        status=self.capture.status();self.capture_status.setText(f"录制：{status['records']} 块 / {status['bytes']} 字节 · "+(status['error'] or ('进行中' if status['active'] else '已停止')))
-        set_tone(self.capture_status, 'error' if status['error'] else 'ok' if status['active'] else 'muted')
         if self.replay_clock.playing:self.show_position()
         self.controls()
 

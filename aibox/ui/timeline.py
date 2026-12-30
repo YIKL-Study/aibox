@@ -87,7 +87,24 @@ class TimelinePage(TaskPage):
         details = OutputPanel('事件详情', self.output, '刷新后选择一条事件，查看时间戳、任务 ID 与原始内容。')
         layout.addWidget(split(events, details, (3, 2)), 1)
         layout.addWidget(self.health)
-        self._timer=QTimer(self);self._timer.setInterval(1000);self._timer.timeout.connect(lambda:self.refresh() if self.auto.isChecked() and self.isVisible() else None);self._timer.start()
+        self._timer = QTimer(self)
+        self._timer.setInterval(1000)
+        self._timer.timeout.connect(self.refresh)
+        self.auto.toggled.connect(self._sync_refresh)
+
+    def _sync_refresh(self):
+        if self.auto.isChecked() and self.isVisible() and not self._closed:
+            self._timer.start()
+        else:
+            self._timer.stop()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._sync_refresh()
+
+    def hideEvent(self, event):
+        self._timer.stop()
+        super().hideEvent(event)
 
     def refresh(self):
         if self.active:return

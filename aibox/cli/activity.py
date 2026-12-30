@@ -45,7 +45,7 @@ def run(args):
 
 
 def track(args, handler):
-    if args.command in ('read', 'stats', 'where', 'timeline', 'session', 'activity', 'task'):
+    if args.command in ('read', 'stats', 'where', 'timeline', 'session', 'activity', 'task', 'update'):
         return handler(args)
     event = Activity('cli', args.command, getattr(args, 'log_dir', None) or default_logs(),
                              port=getattr(args, 'port', None), gui_pid=getattr(args, 'pid', None))

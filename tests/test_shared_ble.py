@@ -45,7 +45,8 @@ def page(qtbot):
                               detach=lambda kind: requests.append(('detach', kind)), requests=requests)
     widget = BLEPage(SimpleNamespace(shared_connections=manager))
     qtbot.addWidget(widget)
-    widget.timer.stop()
+    # These tests drive poll() explicitly. Binding a link starts its timer.
+    widget.timer.blockSignals(True)
     yield widget
     widget.shutdown()
 
@@ -225,6 +226,7 @@ def test_failed_write_is_not_retried_and_loss_stops_polling(qtbot, page):
     qtbot.waitUntil(lambda: not page.shared_busy)
     page.refresh_shared()
     assert 'CLI closed' in page.shared_status.text() and 'write outcome unknown' in page.output.toPlainText()
+    assert not page.timer.isActive()
     assert not page.read_button.isEnabled() and page.detach_button.isEnabled()
     page.operation('read')
     page.poll()
@@ -245,6 +247,7 @@ def test_failed_event_poll_stops_even_if_cached_connection_lags(qtbot, page, mon
     page.attach_shared(link)
     page.poll()
     qtbot.waitUntil(lambda: 'session unavailable' in page.output.toPlainText())
+    assert not page.timer.isActive()
     now[0] += 10
     page.refresh_shared()
     page.poll()

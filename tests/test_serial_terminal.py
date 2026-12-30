@@ -256,3 +256,34 @@ def test_passive_terminal_never_responds_to_queries_in_ordinary_serial_rx(qtbot)
         qtbot.waitUntil(lambda:len(port.written)>=4 and not page.outgoing and not page._sending)
         assert port.written[0]==b'\x1b[1;1R'
     finally:win.close()
+
+
+def test_shrink_unused_rows_preserves_cursor_and_initial_banner():
+    model = TerminalModel(80, 24)
+    model.feed(b'\x1b[32mBOOT\x1b[0m\r\nboard> ')
+    assert model.text(False) == 'BOOT\nboard>'
+    model.resize(40, 6)
+    assert model.text(False) == 'BOOT\nboard>'
+    assert model.screen.buffer[0][0].fg == 'green'
+    assert not model.screen.history.top
+    assert (model.screen.cursor.x, model.screen.cursor.y) == (7, 1)
+    model.feed(b'info')
+    assert model.text() == 'BOOT\nboard> info'
+
+
+def test_shrink_overflow_goes_to_scrollback_and_alternate_does_not_mix():
+    model = TerminalModel(60, 8)
+    model.feed(b'0\r\n1\r\n2\r\n3\r\n4\r\n5')
+    model.resize(60, 5)
+    assert model.text() == '0\n1\n2\n3\n4\n5'
+    assert model.text(False) == '1\n2\n3\n4\n5'
+    assert model.screen.cursor.y == 4
+    model.feed(b'\x1b[?1049hSECRET')
+    model.resize(60, 4)
+    model.feed(b'\x1b[?1049l')
+    assert model.text() == '0\n1\n2\n3\n4\n5'
+    assert model.text(False) == '2\n3\n4\n5'
+    assert model.screen.cursor.y == 3
+    model.resize(60, 10)
+    model.feed(b'!')
+    assert model.text() == '0\n1\n2\n3\n4\n5!'

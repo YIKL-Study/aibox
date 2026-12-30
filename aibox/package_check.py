@@ -16,6 +16,10 @@ def run(destination):
         from aibox.core.alert import AlertEngine
         from aibox.ui.main_window import MainWindow
         import paho.mqtt.client, requests, pyocd, hid
+        from aibox import __version__
+        from aibox.core.updates import describe
+        assert describe(dict(tag_name='v' + __version__, draft=False, prerelease=False,
+                             published_at='2026-01-01T00:00:00Z'))['status'] == 'current'
         from aibox.core.usb_hid import execute as hid_command
         assert callable(hid.enumerate) and callable(hid.device)
         assert hid_command(dict(action='preview', report_id=2, hex='0A'))['wire_hex'] == '02 0A'
@@ -118,7 +122,7 @@ def run(destination):
                 getattr(win,name).shutdown()
             for name in ('forward_page','reports_page','toolbox'):getattr(win,name).shutdown()
             win.shutdown();win.close_workspace_resources();writer.close()
-        result={'status':'passed','gui_route_count':len(routes),'checks':['GUI', 'all workbench routes in light and dark', 'independent network counters','image','freetype','bundled Node/LVGL font','esptool import','HIDAPI offline report','pyocd','HTTP/MQTT','CAN/DBC codec','protocol codec','Matter TLV / CBOR','device profiles','ITM','hardware calculations','firmware manifest/unit reports','VT serial terminal','STM32 fault/ELF','GDB MI parser','psutil native import','SSH crypto/host-key validation','Linux workbench lifecycle','DNS subprocess','legacy toolbox preferences','white workbench, icons and glow','serial include/exclude rules','dual serial and artifact routes']}
+        result={'status':'passed','gui_route_count':len(routes),'checks':['GUI', 'all workbench routes in light and dark', 'independent network counters','image','freetype','bundled Node/LVGL font','esptool import','HIDAPI offline report','offline release metadata','pyocd','HTTP/MQTT','CAN/DBC codec','protocol codec','Matter TLV / CBOR','device profiles','ITM','hardware calculations','firmware manifest/unit reports','VT serial terminal','STM32 fault/ELF','GDB MI parser','psutil native import','SSH crypto/host-key validation','Linux workbench lifecycle','DNS subprocess','legacy toolbox preferences','white workbench, icons and glow','serial include/exclude rules','dual serial and artifact routes']}
     except Exception as exc:
         import traceback
         result['error']=repr(exc)

@@ -10,6 +10,9 @@ def main(argv=None, *, cli=False):
     if len(args) == 2 and args[0] == '--aibox-dns-worker':
         from aibox.core.network_diagnostics import dns_worker
         return dns_worker(args[1])
+    if len(args) == 2 and args[0] == '--aibox-update-worker':
+        from aibox.core.updates import worker
+        return worker(args[1])
     if len(args) == 2 and args[0] == '--aibox-hid-worker':
         from aibox.core.usb_hid import worker
         return worker(args[1])

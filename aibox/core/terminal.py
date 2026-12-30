@@ -83,6 +83,28 @@ class TerminalScreen(pyte.HistoryScreen):
         if kwargs.get('private'):
             if mode==6:self.write_process_input(f'\x1b[?{self.cursor.y+1};{self.cursor.x+1}R')
         else:super().report_device_status(mode)
+    def resize(self, lines=None, columns=None):
+        lines, columns = lines or self.lines, columns or self.columns
+        if lines < self.lines and not self.alternate:
+            # A hidden terminal can receive its banner before Qt measures the
+            # first visible grid. Trim unused bottom rows before scrolling.
+            last = max((y for y, row in self.buffer.items() if y < self.lines and
+                        any(cell.data.strip() or cell.bg != 'default' for cell in row.values())),
+                       default=-1)
+            shift = min(self.cursor.y, max(0, max(last, self.cursor.y) + 1 - lines))
+            for y in range(shift):
+                self.history.top.append(self.buffer[y])
+            kept = {y - shift: row for y, row in self.buffer.items() if shift <= y < shift + lines}
+            self.buffer.clear()
+            self.buffer.update(kept)
+            self.cursor.y -= shift
+            self.lines = lines
+            self.set_margins()
+            self.dirty = set(range(lines))
+        super().resize(lines=lines, columns=columns)
+        self.cursor.y = min(self.cursor.y, lines - 1)
+        self.cursor.x = min(self.cursor.x, columns)
+
     def _enter_alternate(self):
         if self.alternate:return
         self._primary={name:getattr(self,name) for name in self.FIELDS}
@@ -94,7 +116,7 @@ class TerminalScreen(pyte.HistoryScreen):
         columns,lines=self.columns,self.lines
         for name,value in self._primary.items():setattr(self,name,value)
         self._primary=None;self.alternate=False
-        super().resize(lines=lines,columns=columns);self.dirty=set(range(self.lines))
+        self.resize(lines=lines,columns=columns);self.dirty=set(range(self.lines))
     def set_mode(self,*modes,**kwargs):
         if kwargs.get('private'):
             if any(m in (47,1047,1049) for m in modes):self._enter_alternate()

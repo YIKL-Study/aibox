@@ -112,7 +112,10 @@ class BLEPage(TaskPage):
         layout.addWidget(self.note)
         self.activity_changed.connect(self.controls)
         self.characteristic.textChanged.connect(self.controls)
-        self.timer=QTimer(self);self.timer.setInterval(200);self.timer.timeout.connect(self.poll);self.timer.start();self.controls()
+        self.timer = QTimer(self)
+        self.timer.setInterval(200)
+        self.timer.timeout.connect(self.poll)
+        self.controls()
 
     @property
     def active(self):
@@ -175,6 +178,13 @@ class BLEPage(TaskPage):
     def controls(self):
         shared = self.shared_link is not None
         connected = self._connected()
+        # Keep polling hidden streams. A lost shared link cannot supply more
+        # events. A local session may still have buffered notifications.
+        needs_events = not self._closed and (connected if shared else self.session is not None)
+        if needs_events and not self.timer.isActive():
+            self.timer.start()
+        elif not needs_events:
+            self.timer.stop()
         self.connection_badge.show_value('已连接' if connected else '未连接', 'ok' if connected else 'muted')
         self.shared_status.setVisible(shared)
         self.detach_button.setVisible(shared)
