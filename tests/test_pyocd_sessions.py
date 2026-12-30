@@ -27,7 +27,7 @@ def sdk(monkeypatch, tmp_path):
         state.sessions.append(session)
         session.test_open = True
         if state.open_error:
-            raise RuntimeError("SWD open failed")
+            raise state.open_error
 
     def closed(session):
         session.test_open = False
@@ -130,13 +130,16 @@ def test_worker_uses_selected_probe_and_opens_before_programming(tmp_path, sdk, 
     ("mismatch", "读回校验失败"),
 ])
 def test_worker_failure_closes_session_without_claiming_verified(tmp_path, sdk, failure, message):
-    setattr(sdk, failure, True)
+    setattr(sdk, failure, RuntimeError(message) if failure == "open_error" else True)
     code, result = run_worker(tmp_path, sdk)
     assert code == 1 and result["ok"] is False
     assert message in result["error"]
     assert "verified" not in result
     if failure == "open_error":
         assert not sdk.programs
+        assert "已检测到烧录器" in result["error"] and "ST-Link" in result["error"]
+    else:
+        assert "连接目标芯片" not in result["error"]
     assert_released(sdk)
 
 
@@ -145,7 +148,7 @@ def test_worker_refuses_ambiguous_probe_selection(tmp_path, sdk, count):
     sdk.probes = [sdk.probe] * count
     code, result = run_worker(tmp_path, sdk)
     assert code == 1 and not result["ok"]
-    assert "恰好一个" in result["error"]
+    assert ("未找到" if count == 0 else "多个烧录器") in result["error"]
     assert not sdk.sessions and not sdk.programs
     assert_released(sdk)
 
@@ -185,7 +188,7 @@ def test_detection_finds_g030_using_full_probe_id_and_pack(sdk, tmp_path):
 
 
 def test_detection_closes_partially_open_session_on_failure(sdk):
-    sdk.open_error = True
+    sdk.open_error = RuntimeError("SWD open failed")
     with pytest.raises(RuntimeError, match="SWD open failed"):
         daplink._open_session()
     assert len(sdk.sessions) == 1
@@ -195,9 +198,77 @@ def test_detection_closes_partially_open_session_on_failure(sdk):
 @pytest.mark.parametrize("count", [0, 2])
 def test_detection_refuses_missing_or_multiple_probes(sdk, count):
     sdk.probes = [sdk.probe] * count
-    with pytest.raises(RuntimeError, match="未检测到|多个探头"):
+    with pytest.raises(RuntimeError, match="未检测到烧录器|多个烧录器"):
         daplink._open_session()
     assert not sdk.sessions
+    assert_released(sdk)
+
+
+def test_detected_stlink_without_target_reports_chip_failure_on_all_paths(tmp_path, sdk):
+    from pyocd.core import exceptions
+
+    sdk.probe.description = "ST-Link V2"
+    sdk.open_error = exceptions.Error(
+        "Target not detected. Check connection to target. Potentially reduce debug clock.")
+    flasher = daplink.DaplinkFlasher()
+    with pytest.raises(RuntimeError) as detected:
+        flasher.detect()
+    with pytest.raises(RuntimeError) as flashed:
+        flasher.flash(str(sdk.firmware))
+    code, result = run_worker(tmp_path, sdk)
+    assert code == 1 and not result["ok"] and not sdk.programs
+    assert str(detected.value) == str(flashed.value) == result["error"]
+    for text in ("已检测到烧录器", "ST-Link V2", "目标芯片", "供电", "SWDIO", "SWCLK", "GND"):
+        assert text in result["error"]
+    assert "DAPLink" not in result["error"]
+    assert len(sdk.sessions) == 3
+    assert_released(sdk)
+
+
+def test_probe_enumeration_and_access_failures_are_not_missing_targets(sdk, monkeypatch):
+    sdk.probe.description = "J-Link"
+    sdk.open_error = PermissionError("USB access denied")
+    with pytest.raises(RuntimeError, match="已检测到烧录器.*J-Link.*USB access denied") as error:
+        daplink.DaplinkFlasher().detect()
+    assert "目标芯片" not in str(error.value)
+    assert_released(sdk)
+
+    def fail_enumeration(**kwargs):
+        raise OSError("USB unavailable")
+
+    monkeypatch.setattr(DebugProbeAggregator, "get_all_connected_probes", fail_enumeration)
+    with pytest.raises(RuntimeError, match="烧录器枚举失败.*USB unavailable") as error:
+        daplink.DaplinkFlasher().detect()
+    assert "未检测到" not in str(error.value)
+
+
+def test_busy_probe_keeps_device_name_and_never_opens_session(tmp_path, sdk):
+    with ResourceLease("debug-probes"):
+        with pytest.raises(RuntimeError, match="已检测到烧录器.*ST-Link.*占用") as error:
+            daplink.DaplinkFlasher().detect()
+        code, result = run_worker(tmp_path, sdk)
+    assert code == 1 and result["error"] == str(error.value)
+    assert not sdk.sessions and not sdk.programs
+    assert_released(sdk)
+
+
+def test_probe_falls_back_to_product_name_when_description_unavailable(sdk):
+    sdk.probe.description = " "
+    sdk.probe.product_name = "STLINK-V3"
+    assert daplink.DaplinkFlasher().detect()["probe"] == "STLINK-V3"
+    sdk.open_error = RuntimeError("Target not detected")
+    with pytest.raises(RuntimeError, match="已检测到烧录器.*STLINK-V3.*目标芯片"):
+        daplink.DaplinkFlasher().detect()
+    assert_released(sdk)
+
+
+def test_unsupported_chip_is_distinct_from_a_missing_target(sdk):
+    from pyocd.core import exceptions
+
+    sdk.open_error = exceptions.TargetSupportError("Unknown target testchip")
+    with pytest.raises(RuntimeError, match="已检测到烧录器.*ST-Link.*testchip.*CMSIS") as error:
+        daplink.DaplinkFlasher().detect(target="testchip")
+    assert "SWDIO" not in str(error.value)
     assert_released(sdk)
 
 

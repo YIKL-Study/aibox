@@ -55,7 +55,7 @@ class ArtifactWatchPanel(TaskPage):
         self.table.itemSelectionChanged.connect(self.controls)
         layout.addWidget(self.table)
         actions = QHBoxLayout()
-        self.probe = QPushButton('带入探头烧录')
+        self.probe = QPushButton('带入烧录器')
         self.boot = QPushButton('带入串口 Boot')
         self.symbols = QPushButton('带入 ELF 调试')
         for button, kind in ((self.probe, 'probe'), (self.boot, 'boot'), (self.symbols, 'elf')):

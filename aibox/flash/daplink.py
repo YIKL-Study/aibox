@@ -1,9 +1,13 @@
-"""DAPLink 烧录器：基于 pyOCD 的芯片检测与烧录（T5-2，AC-018/021/023）。
+"""基于 pyOCD 的烧录器检测与固件烧录。保留 daplink 作为配置和 CLI 标识。
 
 检测流程：打开 pyOCD 会话 → 读 CPUID/DBGMCU_IDCODE/Flash 区 → 组装芯片信息。
 pyOCD 连接细节（探头枚举、SWD 协议）由 _open_session 封装，便于测试桩替换。
 """
+from contextlib import ExitStack
+
 from aibox.flash.base import Flasher, register_flasher
+
+PROBE_SUPPORT = "支持 DAPLink（CMSIS-DAP）、ST-Link V2/V3、J-Link（需 SEGGER 驱动）和 Picoprobe。"
 
 # ARM CPUID 寄存器 (0xE000ED00) PARTNO 字段 → 内核名（CMSIS 规范）
 # CPUID 位 [15:4] 为 PARTNO。
@@ -41,23 +45,86 @@ _DEV_SERIES = {
 }
 
 
+def _probe_name(probe):
+    """优先显示设备自报的名称。部分驱动在设备断开后无法读取描述。"""
+    for field in ("description", "product_name"):
+        try:
+            name = getattr(probe, field, None)
+        except Exception:
+            continue
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+    return "型号未知"
+
+
 def _list_probes():
     """枚举已连接探头描述列表；枚举失败返回空（可被测试桩替换）"""
     try:
         from pyocd.probe.aggregator import DebugProbeAggregator
-        return [p.description for p in DebugProbeAggregator.get_all_connected_probes()]
+        return [_probe_name(p) for p in DebugProbeAggregator.get_all_connected_probes()]
     except Exception:
         return []
 
 
-def _open_session(*, target=None, probe_id=None, pack=None):
-    """打开 pyOCD 会话（连接 pyOCD 支持的探头，包括 ST-Link）。
+def reserve_probe(resources, probe_id=None, *, exact_id=True):
+    """选中并预留烧录器。检测按完整 ID 匹配，自动化任务沿用 pyOCD 的 ID 筛选方式。"""
+    from aibox.core.debug_tools import ResourceLease
 
-    先枚举探头：无探头时立即抛错，避免 pyOCD auto_open 挂起等待交互（AC-021）。
-    有探头但连接失败时抛出含原因的 RuntimeError，由 detect 捕获转友好提示。
-    """
+    try:
+        from pyocd.probe.aggregator import DebugProbeAggregator
+
+        if exact_id:
+            probes = DebugProbeAggregator.get_all_connected_probes()
+            if probe_id is not None:
+                probes = [p for p in probes if (p.unique_id or "").casefold() == probe_id.casefold()]
+        else:
+            probes = DebugProbeAggregator.get_all_connected_probes(unique_id=probe_id)
+    except Exception as exc:
+        raise RuntimeError(f"烧录器枚举失败（{str(exc) or type(exc).__name__}）") from exc
+    if not probes:
+        if probe_id is not None:
+            raise RuntimeError(f"未找到 ID 为 {probe_id} 的烧录器，请核对设备编号和 USB 连接。")
+        raise RuntimeError("未检测到烧录器，请检查 USB 连接、驱动和设备访问权限。")
+    if len(probes) > 1:
+        raise RuntimeError("检测到多个烧录器，请只连接一个。检测时可用 --probe-id 指定完整 ID，自动化任务可设置 probe_id。")
+    probe = probes[0]
+    try:
+        resources.enter_context(ResourceLease("debug-probes"))
+    except ValueError as exc:
+        raise RuntimeError(
+            f"已检测到烧录器（{_probe_name(probe)}），但调试资源正被占用。请检查其他检测、烧录任务或 GDB 会话。"
+        ) from exc
+    return probe
+
+
+def connect_probe(resources, probe, **options):
+    """只转换会话打开阶段的异常，保留后续写入和读回校验的独立错误。"""
+    from pyocd.core import exceptions
+    from pyocd.core.session import Session
+
+    name = _probe_name(probe)
+    try:
+        return resources.enter_context(Session(probe, auto_open=True, **options))
+    except Exception as exc:
+        reason = str(exc) or type(exc).__name__
+        found = f"已检测到烧录器（{name}），"
+        # pyOCD reports a failed debug-port handshake as a generic Error.
+        if "target not detected" in reason.casefold():
+            message = "但无法连接目标芯片。请检查目标板供电和 GND、SWDIO、SWCLK 接线，必要时降低调试时钟。"
+        elif isinstance(exc, exceptions.TargetSupportError):
+            message = f"但无法加载目标芯片配置（{reason}）。请核对 pyOCD 目标名称和 CMSIS 设备包。"
+        elif isinstance(exc, exceptions.TargetError):
+            message = f"但目标芯片初始化失败（{reason}）。请检查目标板供电、调试接线和芯片型号。"
+        elif isinstance(exc, (exceptions.ProbeError, PermissionError)):
+            message = f"但无法访问烧录器（{reason}）。请检查 USB 连接、驱动、权限及设备占用情况。"
+        else:
+            message = f"但无法打开调试会话（{reason}）。"
+        raise RuntimeError(found + message) from exc
+
+
+def _open_session(*, target=None, probe_id=None, pack=None):
+    """校验参数后打开唯一匹配的烧录器，会话关闭时释放设备锁。"""
     from pathlib import Path
-    from pyocd.probe.aggregator import DebugProbeAggregator
 
     options = {}
     if target is not None:
@@ -68,42 +135,22 @@ def _open_session(*, target=None, probe_id=None, pack=None):
             raise ValueError("CMSIS Device Family Pack 文件不存在或扩展名不是 .pack: %s" % pack_path)
         options["pack"] = str(pack_path)
 
-    try:
-        probes = DebugProbeAggregator.get_all_connected_probes()
-    except Exception as exc:
-        raise RuntimeError("探头枚举失败: %s" % (str(exc) or type(exc).__name__)) from exc
-    if probe_id is not None:
-        probes = [probe for probe in probes if probe.unique_id.casefold() == probe_id.casefold()]
-        if not probes:
-            raise RuntimeError("未找到 ID 为 %s 的调试探头" % probe_id)
-    if not probes:
-        raise RuntimeError("未检测到任何调试探头")
-    if len(probes) != 1:
-        raise RuntimeError("存在多个探头，请使用 detect --probe-id 指定完整探头 ID")
-    from pyocd.core.session import Session
-    from aibox.core.debug_tools import ResourceLease
-    lease=ResourceLease('debug-probes')
-    session = None
-    try:
-        session = Session(probes[0], auto_open=False, **options)
-        # auto_open only applies to context entry; this session is returned to a caller.
-        session.open()
-        return _OwnedSession(session,lease)
-    except Exception as exc:
-        try:
-            if session is not None:
-                session.close()
-        finally:
-            lease.close()
-        raise RuntimeError("无法连接探头: %s" % exc) from exc
+    with ExitStack() as resources:
+        probe = reserve_probe(resources, probe_id)
+        session = connect_probe(resources, probe, **options)
+        return _OwnedSession(session, resources.pop_all())
 
 
 class _OwnedSession:
-    def __init__(self,session,lease):self.session=session;self.lease=lease
-    def __getattr__(self,name):return getattr(self.session,name)
+    def __init__(self, session, resources):
+        self.session = session
+        self.resources = resources
+
+    def __getattr__(self, name):
+        return getattr(self.session, name)
+
     def close(self):
-        try:self.session.close()
-        finally:self.lease.close()
+        self.resources.close()
 
 
 def _decode_core(cpuid):
@@ -138,30 +185,20 @@ def _parse_bin(path):
 
 @register_flasher
 class DaplinkFlasher(Flasher):
-    """DAPLink 烧录器：检测芯片（烧录操作在 T6-1 实现）"""
+    """通过 pyOCD 支持的烧录器检测和烧写目标芯片。"""
 
     name = "daplink"
 
     def list_probes(self):
-        """枚举已连接 DAPLink 探头，返回描述列表；枚举失败返回空（AC-021）"""
+        """枚举已连接烧录器，返回描述列表。"""
         return _list_probes()
 
     def detect(self, **connection_options):
-        """探测调试探头与目标芯片，返回芯片信息 dict（AC-018）。
-
-        可选 target、probe_id 和 pack 参数直接用于创建 pyOCD 会话。
-
-        失败场景（AC-021）：
-        - 无探头/连接失败 → RuntimeError 含"未发现 DAPLink"
-        - SWD 读失败（断线/接线错） → RuntimeError 含"SWD 连接失败"+"请检查接线"
-        """
-        try:
-            session = _open_session(**connection_options)
-        except RuntimeError as exc:
-            raise RuntimeError("未发现 DAPLink: %s" % exc) from exc
+        """按可选的 target、probe_id 和 pack 参数检测烧录器和芯片。"""
+        session = _open_session(**connection_options)
         try:
             target = session.target
-            probe_desc = getattr(getattr(session, "probe", None), "description", "DAPLink")
+            probe_desc = _probe_name(getattr(session, "probe", None))
             # pyOCD stores the configured target type on Board for built-in and pack targets.
             board = getattr(session, "board", None)
             chip = getattr(board, "target_type", None) or getattr(target, "target_name", "")
@@ -173,7 +210,9 @@ class DaplinkFlasher(Flasher):
                 # Preserve the legacy family lookup for calls without a target.
                 series = "" if explicit_target else _decode_series(target.read32(0xE0042000))
             except Exception as exc:
-                raise RuntimeError("SWD 连接失败，请检查接线 (%s)" % exc) from exc
+                raise RuntimeError(
+                    f"已检测到烧录器（{probe_desc}），但读取目标芯片信息失败（{exc}）。请检查 SWD 接线和芯片型号。"
+                ) from exc
             info = {
                 "probe": probe_desc,
                 "chip": chip,
@@ -222,7 +261,7 @@ class DaplinkFlasher(Flasher):
         """烧录固件：校验 → 打开会话 → 擦写 → 进度回调（T6-1，AC-019/AC-022）
 
         校验失败（格式错误/超容量）抛 ValueError 且不写入（AC-022）；
-        烧录中硬件异常返回 False（AC-019 边界）；无探头抛含"未发现 DAPLink"的 RuntimeError（AC-021）。
+        烧录中硬件异常返回 False。连接失败由 pyOCD 会话报告具体阶段和原因。
         """
         self.validate(firmware_path)  # 格式/存在/非空校验（AC-022）
         suffix = firmware_path.lower().rsplit(".", 1)[-1]
@@ -232,10 +271,7 @@ class DaplinkFlasher(Flasher):
         else:
             segments = _parse_bin(firmware_path)
 
-        try:
-            session = _open_session()
-        except RuntimeError as exc:
-            raise RuntimeError("未发现 DAPLink: %s" % exc)
+        session = _open_session()
         try:
             target = session.target
             if not callable(getattr(target,'flash_program',None)):

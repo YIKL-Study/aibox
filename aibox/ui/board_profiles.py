@@ -2,6 +2,8 @@
 from PySide6.QtWidgets import QComboBox, QGridLayout, QLabel, QLineEdit, QWidget
 
 from aibox.core.board_profiles import validate_board
+from aibox.flash import flasher_label
+from aibox.flash.daplink import PROBE_SUPPORT
 
 
 class BoardFields(QWidget):
@@ -19,7 +21,7 @@ class BoardFields(QWidget):
             ('firmware', '固件产物', '相对构建目录，如 app.bin'),
             ('backend', '烧录方式', ''),
             ('base', 'BIN 基址', '默认 0x08000000'),
-            ('probe_id', '探头编号', '指定 DAPLink'),
+            ('probe_id', '烧录器 ID', '填写 pyOCD 识别的烧录器 ID'),
             ('target', '目标芯片', '如 stm32f103c8'),
             ('flash_timeout', '烧录超时', '默认 300 秒'),
             ('boot', '启动标志', '默认匹配完整行，不含行尾'),
@@ -40,7 +42,8 @@ class BoardFields(QWidget):
                 widget = QComboBox()
                 widget.addItem('未指定', '')
                 for backend in ('daplink', 'xmodem', 'ymodem'):
-                    widget.addItem(backend.upper(), backend)
+                    widget.addItem(flasher_label(backend), backend)
+                widget.setToolTip(PROBE_SUPPORT)
             else:
                 widget = QLineEdit()
                 widget.setPlaceholderText(hint)

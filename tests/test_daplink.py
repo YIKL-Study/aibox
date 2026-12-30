@@ -59,13 +59,12 @@ def _patch_session(monkeypatch, target):
 
 
 def test_no_probe_reports_not_found(monkeypatch):
-    """无探头 → 报错含'未发现 DAPLink'，可重试（T5-2，AC-021）"""
-    monkeypatch.setattr(dl, "_open_session",
-                        lambda: (_ for _ in ()).throw(RuntimeError("no probe")))
-    fl = get_flasher("daplink")
-    with pytest.raises(RuntimeError) as exc:
-        fl.detect()
-    assert "未发现 DAPLink" in str(exc.value)
+    from pyocd.probe.aggregator import DebugProbeAggregator
+
+    monkeypatch.setattr(DebugProbeAggregator, "get_all_connected_probes", lambda: [])
+    with pytest.raises(RuntimeError, match="未检测到烧录器") as exc:
+        get_flasher("daplink").detect()
+    assert "USB" in str(exc.value) and "DAPLink" not in str(exc.value)
 
 
 def test_detect_returns_chip_info(monkeypatch):
@@ -103,8 +102,8 @@ def test_swd_failure_hints_wiring(monkeypatch):
     with pytest.raises(RuntimeError) as exc:
         fl.detect()
     msg = str(exc.value)
-    assert "SWD 连接失败" in msg
-    assert "请检查接线" in msg
+    assert "DAPLink CMSIS-DAP" in msg and "读取目标芯片" in msg
+    assert "SWD FAULT" in msg and "请检查" in msg
 
 
 def test_unknown_dev_id_graceful(monkeypatch):

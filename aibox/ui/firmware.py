@@ -38,7 +38,7 @@ class FirmwarePage(QWidget):
         self.summary = Badge('待处理')
         output.head.insertWidget(3, self.summary)
         box.addWidget(split(inputs, output, (9, 11)), 1)
-        box.addWidget(hint('BIN 基址逐文件配置，HEX 使用文件中的地址。范围包含起始地址，不含结束地址。探头烧录 BIN 基址固定为 0x08000000，其他基址请导出 HEX。'))
+        box.addWidget(hint('BIN 基址逐文件配置，HEX 使用文件中的地址。范围包含起始地址，不含结束地址。使用烧录器写入 BIN 时基址固定为 0x08000000，其他基址请导出 HEX。'))
         self.sources = QTableWidget(0, 2)
         self.sources.setHorizontalHeaderLabels(['源固件路径', 'BIN 基地址（HEX 忽略）'])
         self.sources.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
@@ -94,7 +94,7 @@ class FirmwarePage(QWidget):
         controls.addWidget(self.cancel_button)
         layout.addLayout(controls)
         handoff = QHBoxLayout()
-        self.boot_button, self.probe_button = QPushButton('结果 → 串口 Boot 烧录'), QPushButton('结果 → 探头烧录')
+        self.boot_button, self.probe_button = QPushButton('结果 → 串口 Boot 烧录'), QPushButton('结果 → 烧录器')
         for button, target in ((self.boot_button, 'boot'), (self.probe_button, 'probe')):
             button.setEnabled(False)
             button.clicked.connect(lambda checked=False, kind=target: self.flash_requested.emit(self._last_output, kind))

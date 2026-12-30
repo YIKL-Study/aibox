@@ -39,16 +39,13 @@ def test_cli_detect_json_output(capsys, monkeypatch):
 
 def test_cli_detect_failure_exit_code(capsys, monkeypatch):
     """detect 失败（无探头）→ 退出码非 0、错误到 stderr 提示（T5-3，AC-021 CLI 侧）"""
-    import aibox.flash.daplink as dl
+    from pyocd.probe.aggregator import DebugProbeAggregator
 
-    monkeypatch.setattr(
-        dl, "_open_session",
-        lambda: (_ for _ in ()).throw(RuntimeError("未检测到任何调试探头")),
-    )
+    monkeypatch.setattr(DebugProbeAggregator, "get_all_connected_probes", lambda: [])
     code = main(["detect"])
     err = capsys.readouterr().err
     assert code != 0
-    assert "未发现 DAPLink" in err or "未检测到" in err
+    assert "未检测到烧录器" in err and "DAPLink" not in err
 
 
 def test_cli_detect_forwards_pyocd_connection_options(capsys, monkeypatch):
@@ -68,4 +65,4 @@ def test_cli_detect_forwards_pyocd_connection_options(capsys, monkeypatch):
 
 def test_cli_detect_rejects_pyocd_options_for_serial_flashers(capsys):
     assert main(["detect", "--flasher", "ymodem", "--target", "stm32g030f6px"]) == 1
-    assert "仅适用于 daplink" in capsys.readouterr().err
+    assert "仅适用于 pyOCD 烧录器" in capsys.readouterr().err

@@ -1,5 +1,5 @@
 """Cancellable native flasher subprocess. No shell, retry, or implicit erase-all."""
-from contextlib import nullcontext
+from contextlib import ExitStack
 import json
 import subprocess
 import sys
@@ -98,24 +98,25 @@ def worker(request):
             from aibox.core.board_workflow import validate_startup
             validate_startup(p)
         if p['backend']=='daplink':
-            from pyocd.core.session import Session
-            from pyocd.probe.aggregator import DebugProbeAggregator
+            from aibox.flash.daplink import connect_probe, reserve_probe
             from pyocd.flash.file_programmer import FileProgrammer
-            probes=DebugProbeAggregator.get_all_connected_probes(unique_id=p['probe_id'] or None)
-            if len(probes)!=1:raise ValueError('须恰好一个匹配探头；多个探头请明确 probe_id')
-            with ResourceLease('debug-probes'), (_monitor(p) if startup else nullcontext()) as connection:
-                # The probe is already selected. Session opens it on context entry.
-                with Session(probes[0], auto_open=True,
-                             target_override=p['target'] or None) as session:
-                    image=load_image(p['firmware_path'],p['base'])
-                    FileProgrammer(session).program(p['firmware_path'],base_address=p['base'])
-                    for segment in image.segments:
-                        for offset in range(0,segment.size,65536):
-                            addr=segment.address+offset;size=min(65536,segment.size-offset)
-                            if bytes(session.target.read_memory_block8(addr,size))!=segment.read(addr,size):raise ValueError('探头烧录后读回校验失败')
-                    result=dict(ok=True,backend='daplink',probe_id=probes[0].unique_id,verified=True)
-                    if startup:
-                        result['startup'] = _startup(connection, startup, session.target)
+
+            with ExitStack() as resources:
+                probe = reserve_probe(resources, p['probe_id'] or None, exact_id=False)
+                if startup:
+                    connection = resources.enter_context(_monitor(p))
+                session = connect_probe(resources, probe, target_override=p['target'] or None)
+                image = load_image(p['firmware_path'], p['base'])
+                FileProgrammer(session).program(p['firmware_path'], base_address=p['base'])
+                for segment in image.segments:
+                    for offset in range(0, segment.size, 65536):
+                        addr = segment.address + offset
+                        size = min(65536, segment.size - offset)
+                        if bytes(session.target.read_memory_block8(addr, size)) != segment.read(addr, size):
+                            raise ValueError('烧录后读回校验失败')
+                result = dict(ok=True, backend='daplink', probe_id=probe.unique_id, verified=True)
+                if startup:
+                    result['startup'] = _startup(connection, startup, session.target)
         else:
             import os
             import serial

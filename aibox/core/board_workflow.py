@@ -60,7 +60,7 @@ def validate_startup(params):
     if not isinstance(startup, dict) or set(startup) - {'match', 'serial_params'} != {'expect', 'reset', 'timeout'}:
         raise ValueError('启动验证需要 expect、reset 和 timeout')
     if type(startup['reset']) is not bool or startup['reset'] != (params.get('backend') == 'daplink'):
-        raise ValueError('DAPLink 启动验证须明确请求复位，串口 Boot 不支持探头复位')
+        raise ValueError('使用烧录器验证启动时须明确请求复位，串口 Boot 不支持烧录器复位')
     if not isinstance(startup['expect'], str) or not startup['expect'].strip():
         raise ValueError('启动标志不能为空')
     validate_serial(dict(port=params.get('port'), baud=params.get('baud', 115200),

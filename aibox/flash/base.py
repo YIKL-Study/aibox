@@ -1,6 +1,6 @@
 """Flasher 抽象层与注册表（T5-1，🔒 关键骨架，AC-023）。
 
-任何烧录器（DAPLink、后续 ST-Link）都实现本抽象：
+pyOCD 和串口 Boot 烧录后端都实现本抽象：
 - list_probes()：枚举已连接探头（AC-021 前置）
 - detect()：探测已连接探头与目标芯片，返回信息 dict（AC-018）
 - validate()：烧录前校验固件格式与容量（AC-022）
@@ -15,7 +15,7 @@ from abc import ABC, abstractmethod
 class Flasher(ABC):
     """烧录器抽象基类：子类必须提供 name 与两个操作"""
 
-    # 烧录器标识（注册表键与 UI 显示名）
+    # 烧录方式标识（注册表键、配置与 CLI 参数）
     name = ""
 
     @abstractmethod

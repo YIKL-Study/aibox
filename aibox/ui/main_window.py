@@ -51,6 +51,7 @@ from aibox.core.plot_model import PlotModel
 from aibox.core.sender import Sender
 from aibox.core.serial_tx import SerialWriteQueue, WRITE_TIMEOUT, MAX_FRAME_BYTES
 from aibox.core.serial_reader import SerialReader
+from aibox.flash import flasher_label
 
 from aibox.ui.presentation import (
     FLUSH_INTERVAL_MS, DISPLAY_MAX_LINES, TX_COLOR, AT_OK_COLOR, AT_ERR_COLOR,
@@ -230,7 +231,7 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
         self.tabs = ToolPageTabs()
         pages = [
             ("serial", "串口", "通信调试", "串口收发、终端日志、快捷命令与网络透传。", self._build_serial_page),
-            ("flash", "烧录", "固件工具", "DAPLink 探头与串口 Bootloader 固件烧录。", self._build_flash_page),
+            ("flash", "烧录", "固件工具", "使用烧录器检测芯片、写入固件，或通过串口 Boot 传输固件。", self._build_flash_page),
             ("plot", "曲线", "通信调试", "从串口数据提取数值，实时显示多通道曲线。", self._build_plot_page),
             ("network", "网络助手", "通信调试", "独立 TCP / UDP 连接、收发与报文查看。", self._build_network_page),
             ("terminal", "串口终端", "Linux 工作台", "开发板 Shell、ANSI/VT、方向键/Tab/Ctrl+C 和全屏应用。", self._build_terminal_page),
@@ -540,7 +541,7 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
         choice/port/baud：任务期由主线程预取传入（工作线程不读控件），缺省回退读控件。
         """
         from aibox.flash import get_flasher
-        fl = get_flasher(choice or self.combo_flasher.currentText())
+        fl = get_flasher(choice or self.combo_flasher.currentData())
         if hasattr(fl, "configure"):  # ymodem/xmodem：端口参数复用串口页设置
             fl.configure(port=port if port is not None else self.port_box.currentText().strip(),
                          baud=baud if baud is not None else self.baud_box.currentText())
@@ -566,7 +567,7 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
             return
         # 主线程预取全部任务参数（工作线程不读任何控件）
         self._task_params = {
-            "choice": self.combo_flasher.currentText(),
+            "choice": self.combo_flasher.currentData(),
             "port": self.port_box.currentText().strip(),
             "baud": self.baud_box.currentText(),
         }
@@ -588,7 +589,7 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
         self.flash_progress.setValue(0)
         if detecting:
             self.label_chip_info.hide()
-        self.flash_log.appendPlainText(f"[{self._task_params['choice']}] {status}")
+        self.flash_log.appendPlainText(f"[{flasher_label(self._task_params['choice'])}] {status}")
         self._task_on_done = on_done
         self._set_serial_controls_locked(True)
         button.setEnabled(False)
@@ -638,8 +639,10 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
                 return
             info = result or {}
             flash = int(info.get("flash_size", 0))
+            probe = info.get("probe") or "型号未知"
+            capacity = f"{flash // 1024}KB" if flash else "Flash 容量未知"
             self.label_chip_info.setText(
-                "%s | %s | %dKB" % (info.get("chip", "?"), info.get("core", "?"), flash // 1024)
+                f"{probe} | {info.get('chip') or '芯片型号未知'} | {info.get('core') or '内核未知'} | {capacity}"
             )
             self.label_chip_info.show()
             self.flash_state.show_value('检测成功', 'ok')
@@ -650,7 +653,7 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
         btn = self.btn_boot_flash if self._flash_serial_boot else self.btn_flash
         self._unlock_task_ui(btn)
         if err:
-            self.statusBar().showMessage(err)
+            self.statusBar().showMessage("烧录失败 " + err)
         elif not result:
             self.statusBar().showMessage("烧录失败: 硬件异常（检查接线）")
         else:
@@ -693,7 +696,7 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
             return
         # 主线程预取全部任务参数（工作线程不读任何控件）
         self._task_params = {
-            "choice": self.combo_flasher.currentText(),
+            "choice": self.combo_flasher.currentData(),
             "port": self.port_box.currentText().strip(),
             "baud": self.baud_box.currentText(),
         }
@@ -1495,9 +1498,10 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
         flash = cfg.get("flash", {})
         self.boot_fw_input.setText(str(flash.get("boot_firmware", "")))
         self.flash_input.setText(str(flash.get("probe_firmware", "")))
-        for box, key in ((self.combo_boot, "boot_protocol"), (self.combo_flasher, "probe_type")):
-            if box.findText(str(flash.get(key, ""))) >= 0:
-                box.setCurrentText(str(flash[key]))
+        self.combo_boot.setCurrentText(str(flash.get("boot_protocol", "")))
+        probe_index = self.combo_flasher.findData(flash.get("probe_type", ""))
+        if probe_index >= 0:
+            self.combo_flasher.setCurrentIndex(probe_index)
         # 批10：恢复窗口几何（尺寸/位置），布局不被打回默认
         geo = cfg.get("geometry")
         if geo and not self._workspace_switching:
@@ -1633,7 +1637,7 @@ class MainWindow(WorkspaceMixin, ToolPagesMixin, QMainWindow):
                 "boot_firmware": self.boot_fw_input.text(),
                 "probe_firmware": self.flash_input.text(),
                 "boot_protocol": self.combo_boot.currentText(),
-                "probe_type": self.combo_flasher.currentText(),
+                "probe_type": self.combo_flasher.currentData(),
             },
             "serial_params": {
                 "databits": self.databits_box.currentText(),

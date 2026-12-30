@@ -49,17 +49,13 @@ def test_cli_flash_rejects_oversize(capsys, monkeypatch, tmp_path):
 
 
 def test_cli_flash_no_probe(capsys, monkeypatch, tmp_path):
-    """无探头 → 退出码 1、错误含'未发现 DAPLink'（T6-2，AC-021 CLI 侧）"""
+    from pyocd.probe.aggregator import DebugProbeAggregator
+
     fw = tmp_path / "fw.bin"
     fw.write_bytes(b"\x00" * 4)
 
-    import aibox.flash.daplink as dl
-
-    monkeypatch.setattr(
-        dl, "_open_session",
-        lambda: (_ for _ in ()).throw(RuntimeError("未检测到任何调试探头")),
-    )
+    monkeypatch.setattr(DebugProbeAggregator, "get_all_connected_probes", lambda: [])
     code = main(["flash", "--firmware", str(fw)])
     err = capsys.readouterr().err
     assert code == 1
-    assert "未发现 DAPLink" in err
+    assert "未检测到烧录器" in err and "DAPLink" not in err

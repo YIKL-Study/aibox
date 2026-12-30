@@ -46,22 +46,23 @@ def main(argv=None, *, prog='aibox'):
                         help="持续跟随输出新行（Ctrl+C 退出，批19）")
 
     # detect 子命令：检测烧录器与目标芯片（T5-3，AC-018/AC-024）
-    p_det = sub.add_parser("detect", help="检测烧录器与芯片信息（JSON 输出）")
-    p_det.add_argument("--flasher", default="daplink", help="烧录器名（默认 daplink）")
+    from aibox.flash.daplink import PROBE_SUPPORT
+    flasher_help = "默认使用 pyOCD 烧录器（参数值 daplink），串口 Boot 可选 ymodem 或 xmodem"
+    p_det = sub.add_parser("detect", help="检测烧录器与芯片信息（JSON 输出）", description=PROBE_SUPPORT)
+    p_det.add_argument("--flasher", default="daplink", help=flasher_help)
     p_det.add_argument("--port", default=None,
                        help="串口烧录器（ymodem/xmodem）的端口，如 COM9")
     p_det.add_argument("--baud", type=int, default=115200,
                        help="串口检测波特率（默认 115200）")
 
-    p_det.add_argument("--target", help="pyOCD 目标全名，例如 stm32g030f6px（仅 daplink）")
-    p_det.add_argument("--probe-id", help="完整的 pyOCD 探头 ID（仅 daplink）")
-    p_det.add_argument("--pack", help="本机 CMSIS Device Family Pack 文件路径（仅 daplink）")
+    p_det.add_argument("--target", help="pyOCD 目标全名，例如 stm32g030f6px")
+    p_det.add_argument("--probe-id", help="完整的 pyOCD 烧录器 ID")
+    p_det.add_argument("--pack", help="本机 CMSIS Device Family Pack 文件路径")
 
     # flash 子命令：烧录固件（T6-2，AC-019/AC-022/AC-024；批8 串口协议）
-    p_flash = sub.add_parser("flash", help="烧录固件到芯片（JSON 输出进度记录）")
+    p_flash = sub.add_parser("flash", help="烧录固件到芯片（JSON 输出进度记录）", description=PROBE_SUPPORT)
     p_flash.add_argument("--firmware", required=True, help="固件文件路径（.hex/.bin）")
-    p_flash.add_argument("--flasher", default="daplink",
-                         help="烧录器名（daplink/ymodem/xmodem，默认 daplink）")
+    p_flash.add_argument("--flasher", default="daplink", help=flasher_help)
     p_flash.add_argument("--port", default=None,
                          help="串口烧录器（ymodem/xmodem）的端口，如 COM9")
     p_flash.add_argument("--baud", type=int, default=115200,
@@ -402,7 +403,7 @@ def _serial_command(args):
                 if value is not None
             }
             if probe_options and fl.name != "daplink":
-                raise ValueError("--target、--probe-id 和 --pack 仅适用于 daplink 探头检测")
+                raise ValueError("--target、--probe-id 和 --pack 仅适用于 pyOCD 烧录器检测")
             info = fl.detect(**probe_options)
         except Exception as exc:
             print(str(exc), file=sys.stderr)

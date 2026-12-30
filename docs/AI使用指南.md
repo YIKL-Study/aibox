@@ -32,7 +32,7 @@ aibox-cli device inspect --project board.json --id sensor
 
 - `usb` 接受成对 VID/PID、序列号或三者。文本编号按十六进制解析，整数按数值解析，序列号区分大小写。所有已填写条件必须同时匹配。没有唯一序列号的同型设备不能仅靠 VID/PID 区分。
 - `firmware` 为构建目录下单个 BIN / HEX 文件的相对路径。导出档案时保留此相对路径，不复制固件。
-- `flash` 选择 daplink、xmodem 或 ymodem。探头可指定 probe_id、target。base 为 BIN 基址整数。
+- `flash.backend` 可选 `daplink`（pyOCD 烧录器）、`xmodem` 或 `ymodem`。烧录器可指定 `probe_id` 和 `target`。`base` 为 BIN 基址整数。
 - `verify` 配置启动文本 boot、版本查询 command、期望文本 expect 及等待秒数 timeout（1–60 秒）。查询和期望成对填写。可选 `match` 为 `line`（默认）或 `contains`，`ending` 为 `crlf`（默认）、`lf` 或 `none`。保存档案、扫描或确认端口均不发命令。
 
 ## 3.8 · 任务编排和板卡验证
@@ -48,10 +48,10 @@ aibox-cli task validate verify.json
 aibox-cli task preflight verify.json
 ```
 
-output 相对工程文件所在目录，必须是未使用的 JSON 文件名。会话使用 `device_profile_tool` 的 `workflow` 操作。生成和校验不操作设备。任务会执行工程构建脚本、写入固件和发送版本查询。先核对可信的源码、构建工具、探头、基址、串口和预期版本。明确需要执行时才点击「运行任务」或运行 `aibox-cli task run verify.json --project board.json`。
+output 相对工程文件所在目录，必须是未使用的 JSON 文件名。会话使用 `device_profile_tool` 的 `workflow` 操作。生成和校验不操作设备。任务会执行工程构建脚本、写入固件和发送版本查询。先核对可信的源码、构建工具、烧录器、基址、串口和预期版本。明确需要执行时才点击「运行任务」或运行 `aibox-cli task run verify.json --project board.json`。
 
 1. 编译步骤的 `artifact` 指定构建目录内的单个 BIN/HEX。烧录用 `firmware_from` 指向该编译步骤，不能同时提供 `firmware_path`。只接受本次写入、路径与摘要一致的文件。增量编译未重写产物时会停止，请确认工程并手动完整构建。普通独立烧录仍可用原有的 `firmware_path`。
-2. 配置了 USB 规则时，烧录和发送前复核端口。DAPLink 先占用监听串口，烧录、读回校验，清空旧输入，再按 `startup.reset` 复位并监听。X/YMODEM 复用传输串口监听，传输完成没有 Flash 读回保证。板卡须已进入适当的启动模式。
+2. 配置了 USB 规则时，烧录和发送前复核端口。使用烧录器时先占用监听串口，烧录、读回校验，清空旧输入，再按 `startup.reset` 复位并监听。X/YMODEM 复用传输串口监听，传输完成没有 Flash 读回保证。板卡须已进入适当的启动模式。
 3. 启动监听、版本查询沿用 `settings.serial_params` 的数据位、校验和停止位。X/YMODEM 在 8N1 传输结束后才切换到应用帧格式。已连接的 GUI 命令桥发现参数不一致时拒绝发送。生成的流程默认区分大小写并等待 CR 或 LF 结束一行，`NOT READY` 和 `v1.01` 分别不匹配 `READY` 和 `v1.0`。只输出片段的设备可选择 `contains`。旧任务缺省仍用包含匹配。
 4. 启动断言通过后，版本命令按所选行尾发送一次。查询步骤用 `after` 引用启动断言，拖到断言前会被拒绝。任务的 `ending` 与旧字段 `crlf` 互斥。失败、超时或取消后不会自动重发或回滚设备。
 
@@ -91,6 +91,12 @@ aibox-cli diagnose replay --input capture.log --request ping --reply pong --out 
   {"id":"watch","type":"monitor","params":{"seconds":300,"silence":30,"boot":"BOOT"}}
 ]}
 ```
+
+## 4.0.1 · 烧录器检测
+
+`aibox-cli detect` 默认使用 pyOCD。兼容参数 `--flasher daplink` 适用于 DAPLink（CMSIS-DAP）、ST-Link V2/V3、J-Link（需 SEGGER 驱动）和 Picoprobe。先核对目标和操作授权，检测会连接芯片，可能改变其运行状态。
+
+收到「未检测到烧录器」时排查 USB、驱动和权限。收到「已检测到烧录器」时保留实际设备名，按后续提示区分设备占用、目标芯片连接和读取错误。只有检测成功才能报告已连通芯片。指定 `--target` 时，`chip_source` 为 `configured_target` 表示型号取自配置。检测授权只涵盖连接检查。详见 [STM32 连接检查](../.agents/skills/aibox/references/stm32.md#check-a-pyocd-probe-connection)。
 
 ## 4.0 · 共享已有设备连接
 

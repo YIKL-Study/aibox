@@ -47,12 +47,12 @@ def validate_board(value):
         flash = result['flash']
         _keys(flash, ('backend', 'target', 'probe_id', 'base', 'timeout'), 'flash')
         if flash.get('backend') not in ('daplink', 'xmodem', 'ymodem'):
-            raise ValueError('烧录方式须为 daplink、xmodem 或 ymodem')
+            raise ValueError('烧录方式须为烧录器（daplink）、XMODEM 或 YMODEM')
         for key in ('target', 'probe_id'):
             if key in flash:
                 _line(flash[key], key)
                 if flash['backend'] != 'daplink':
-                    raise ValueError('仅探头烧录支持 target 和 probe_id')
+                    raise ValueError('仅使用烧录器时可指定 target 和 probe_id')
         if 'base' in flash and (type(flash['base']) is not int or not 0 <= flash['base'] < 2**32):
             raise ValueError('BIN 基址须为 32 位非负整数')
         if 'timeout' in flash and (type(flash['timeout']) is not int or not 1 <= flash['timeout'] <= 3600):

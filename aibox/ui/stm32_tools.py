@@ -222,7 +222,7 @@ class BuildPanel(ToolPanel):
         row = QHBoxLayout()
         row.addWidget(self.firmware_artifacts, 1)
         self.flash_kind = QComboBox()
-        self.flash_kind.addItems(['探头烧录', '串口 Boot'])
+        self.flash_kind.addItems(['烧录器', '串口 Boot'])
         row.addWidget(self.flash_kind)
         self.stage_button = QPushButton('带入烧录')
         self.stage_button.clicked.connect(self.stage_firmware)

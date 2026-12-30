@@ -355,24 +355,28 @@ class ToolPagesMixin:
             fields.show()
 
     def _build_flash_page(self):
-        from aibox.flash import list_flashers
+        from aibox.flash import flasher_label, list_flashers
+        from aibox.flash.daplink import PROBE_SUPPORT
 
         tab_flash = QWidget()
         layout = QVBoxLayout(tab_flash)
-        probe = Section('探头烧录', 'chip', 'violet')
+        probe = Section('芯片检测与烧录', 'chip', 'violet')
         self.combo_flasher = QComboBox()
-        self.combo_flasher.addItems([f for f in list_flashers() if f not in SERIAL_BOOT_PROTOCOLS])
+        for backend in list_flashers():
+            if backend not in SERIAL_BOOT_PROTOCOLS:
+                self.combo_flasher.addItem(flasher_label(backend), backend)
         self.btn_detect = QPushButton('检测芯片')
         set_button_icon(self.btn_detect, 'chip')
         self.btn_detect.clicked.connect(self.handle_detect)
-        probe.body.addLayout(row(QLabel('烧录器'), self.combo_flasher, self.btn_detect))
+        probe.body.addLayout(row(QLabel('烧录方式'), self.combo_flasher, self.btn_detect))
+        probe.body.addWidget(hint(PROBE_SUPPORT))
         self.flash_input = QLineEdit()
-        self.flash_input.setPlaceholderText('探头固件路径（.hex / .bin）')
+        self.flash_input.setPlaceholderText('固件路径（.hex / .bin）')
         self.btn_flash_browse = QPushButton('选择固件…')
         set_button_icon(self.btn_flash_browse, 'folder')
         self.btn_flash_browse.clicked.connect(lambda: self._choose_firmware(self.flash_input))
         probe.body.addLayout(row(self.flash_input, self.btn_flash_browse))
-        self.btn_flash = ActionButton('探头烧录', 'commands')
+        self.btn_flash = ActionButton('开始烧录', 'commands')
         self.btn_flash.clicked.connect(self.handle_flash)
         probe.body.addWidget(hint('先检测目标芯片，再确认固件。BIN 基址固定为 0x08000000，其他基址请使用 HEX。'))
         probe.body.addStretch()
@@ -404,6 +408,7 @@ class ToolPagesMixin:
         feedback = OutputPanel('检测与烧录记录', self.flash_log, '检测芯片或执行烧录后，在这里查看结果。')
         feedback.head.insertWidget(3, self.flash_state)
         self.label_chip_info = label('', mono=True, tone='violet')
+        self.label_chip_info.setTextFormat(Qt.PlainText)
         self.label_chip_info.setWordWrap(True)
         self.label_chip_info.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.label_chip_info.setVisible(False)

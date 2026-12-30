@@ -20,7 +20,13 @@ Use the same executable for detection. With a CLI whose help lists `--target`, p
 & $cli detect --flasher daplink --target stm32g030f6px
 ```
 
-Use `--probe-id` with an exact pyOCD probe ID when more than one is attached. The `daplink` backend also handles pyOCD-supported ST-Link probes. If pyOCD cannot find the target in its built-in targets or local CMSIS-Pack cache, use `--pack` with the absolute path of a trusted local CMSIS Device Family Pack (`.pack`) for the chip. Available target names depend on the installed packs. Linux uses the same flags with the verified local `aibox-cli` path.
+Use `--probe-id` with an exact pyOCD probe ID when more than one is attached. The `daplink` backend supports DAPLink (CMSIS-DAP), ST-Link V2/V3, J-Link (requires the SEGGER driver) and Picoprobe. If pyOCD cannot find the target in its built-in targets or local CMSIS-Pack cache, use `--pack` with the absolute path of a trusted local CMSIS Device Family Pack (`.pack`) for the chip. Available target names depend on the installed packs. Linux uses the same flags with the verified local `aibox-cli` path.
+
+Starting in 4.0.1, report the stage that failed and the probe name from the diagnostic.
+
+- `未检测到烧录器` means no supported probe was found. Check the USB connection, drivers and permissions.
+- `已检测到烧录器` confirms host discovery only. If the message says `无法连接目标芯片`, check target power, reference voltage, GND, SWDIO and SWCLK, then the debug clock. For a busy probe, check active GDB and flash operations before taking any action.
+- Keep target configuration, register access, programming and readback errors distinct. Stop on failure and preserve the specific cause.
 
 A successful explicit-target result confirms the probe connection and ARM CPUID read. `chip_source: configured_target` means the chip field is the configured pyOCD target. The reported Flash capacity comes from its memory map. Detection connects to the target and may affect execution according to the pyOCD connection settings. A connection-test request does not authorize flashing.
 
@@ -141,4 +147,4 @@ Run from the project directory. Omit `--id` on `scan` to check all profiles. Enu
 
 Check `settings.stm32.build`, `settings.port`, `settings.baud` and `board_config`. Specify one build-relative BIN/HEX in `firmware`, a `flash.backend` and `verify` fields `boot`, `command`, `expect` and optional `timeout` (1–60 seconds). Omit `--parameters` to preview the returned `document` without writing a new project-relative task file.
 
-Review the build scripts, target, probe, address and serial command. Only run `python -m aibox task run verify.json --project board.aibox.json` when authorized to build, flash, reset as applicable and query the board. The generated flash step uses `firmware_from` to bind a fresh, hash-checked build artifact. DAPLink uses readback and reset. XMODEM/YMODEM rely on the bootloader and listen on the same port without probe readback or reset. The task asserts the boot marker before sending the version command with CRLF. Check all four step results.
+Review the build scripts, target, probe, address and serial command. Only run `python -m aibox task run verify.json --project board.aibox.json` when authorized to build, flash, reset as applicable and query the board. The generated flash step uses `firmware_from` to bind a fresh, hash-checked build artifact. The pyOCD backend uses readback and reset. XMODEM/YMODEM rely on the bootloader and listen on the same port without probe readback or reset. The task asserts the boot marker before sending the version command with CRLF. Check all four step results.

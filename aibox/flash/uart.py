@@ -14,7 +14,7 @@ _AN_NACK = 0x1F
 _AN_CMD_GETID = 0x02
 _AN_CMD_GET = 0x00
 
-# DEV_ID（0x0410 等，16 位高字节后随）→ 系列名，与 DAPLink 同表口径
+# DEV_ID（0x0410 等，16 位高字节后随）→ 系列名，与 pyOCD 烧录器同表口径
 _AN_DEV_SERIES = {
     0x410: "STM32F1", 0x430: "STM32F411", 0x458: "STM32G0",
     0x446: "STM32F1", 0x448: "STM32F3", 0x460: "STM32G4",
@@ -46,7 +46,7 @@ def _to_contiguous_bin(path):
     segments = _parse_hex(path)
     if len(segments) > 1:
         raise ValueError(
-            "HEX 含多个不连续段，无法按连续字节传输（%d 段）——请转为 BIN 或用 DAPLink 烧录"
+            "HEX 含多个不连续段，无法按连续字节传输（%d 段），请转为 BIN 或使用烧录器"
             % len(segments)
         )
     return segments[0][1]
@@ -145,7 +145,7 @@ class UartFlasher(Flasher):
 
     @staticmethod
     def validate(firmware_path):
-        """烧录前校验固件：扩展名/存在/非空（与 DAPLink 同规则 AC-022）"""
+        """烧录前校验固件：扩展名/存在/非空（与 pyOCD 烧录器同规则 AC-022）"""
         from pathlib import Path
         p = Path(firmware_path)
         if p.suffix.lower() not in (".hex", ".bin"):

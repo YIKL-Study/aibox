@@ -130,13 +130,11 @@ def test_flash_erase_failure_returns_false(monkeypatch, tmp_path):
 
 
 def test_flash_without_probe_friendly_error(monkeypatch, tmp_path):
-    """无探头 → RuntimeError 含'未发现 DAPLink'（T6-1，AC-021 烧录场景）"""
+    from pyocd.probe.aggregator import DebugProbeAggregator
+
     fw = tmp_path / "fw.bin"
     fw.write_bytes(b"\x00" * 4)
-    monkeypatch.setattr(
-        dl, "_open_session",
-        lambda: (_ for _ in ()).throw(RuntimeError("未检测到任何调试探头")),
-    )
-    with pytest.raises(RuntimeError) as exc:
+    monkeypatch.setattr(DebugProbeAggregator, "get_all_connected_probes", lambda: [])
+    with pytest.raises(RuntimeError, match="未检测到烧录器") as exc:
         get_flasher("daplink").flash(str(fw))
-    assert "未发现 DAPLink" in str(exc.value)
+    assert "DAPLink" not in str(exc.value)
