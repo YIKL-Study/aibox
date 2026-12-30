@@ -1,7 +1,7 @@
 """Theme-aware, read-only plot of the UART's bounded sample window."""
 from math import isfinite, sin, cos, pi
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
@@ -23,7 +23,9 @@ def _example_series():
 
 
 class PlotWidget(QWidget):
-    """Use sample indices rather than implying a fixed interval between UART lines."""
+    """Plot actual arrival times. Sample index is the fallback for tied times."""
+    measured = Signal(str)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._model = None
@@ -31,7 +33,8 @@ class PlotWidget(QWidget):
         self._pointer = None
         self.setMouseTracking(True)
         self.setMinimumHeight(180)
-        self.setAccessibleName('多通道曲线，横轴为窗口内的采样序号')
+        self.setAccessibleName('串口曲线，滚轮缩放，左键游标 A，右键游标 B')
+        self.reset_view()
 
     def set_model(self, model):
         self._model = model
@@ -39,10 +42,88 @@ class PlotWidget(QWidget):
 
     def set_preview(self, enabled):
         self.preview = _example_series() if enabled else None
+        self.reset_view()
+
+    def reset_view(self):
+        self.zoom = 1.0
+        self._left = 0.0
+        self._cursors = {}
         self._pointer = None
+        self.measured.emit('')
         self.update()
 
+    def _window(self):
+        if self.preview is not None:
+            times = [i / 100 for i in range(320)]
+            total = len(times)
+        elif self._model is not None:
+            times, total = list(self._model.times), self._model.total
+        else:
+            return [], 0, 0
+        size = min(len(times), max(2, round(len(times) / self.zoom)))
+        first = min(max(0, round(len(times) * self._left)), len(times) - size)
+        return times[first:first + size], first, total - len(times) + first + 1
+
+    def _area(self):
+        return QRectF(self.rect()).adjusted(72, 68, -42, -40)
+
+    def _nearest(self, x, times):
+        area = self._area()
+        position = min(1., max(0., (x - area.left()) / max(area.width(), 1)))
+        if times[-1] == times[0]:
+            return round(position * (len(times) - 1))
+        stamp = times[0] + position * (times[-1] - times[0])
+        return min(range(len(times)), key=lambda i: abs(times[i] - stamp))
+
+    def wheelEvent(self, event):
+        times, first, _ = self._window()
+        if len(times) < 2 or not event.angleDelta().y():
+            event.ignore()
+            return
+        size = 320 if self.preview is not None else len(self._model.times)
+        old = self.zoom
+        self.zoom = max(1., min(size / 2, old * (1.5 if event.angleDelta().y() > 0 else 1 / 1.5)))
+        fraction = self._nearest(event.position().x(), times) / (len(times) - 1)
+        self._left = min(1 - 1 / self.zoom, max(0., first / size + fraction * (1 / old - 1 / self.zoom)))
+        self.update()
+        event.accept()
+
+    def mousePressEvent(self, event):
+        times, _, start = self._window()
+        button = event.button()
+        if not times or not self._area().contains(event.position()) or button not in (Qt.LeftButton, Qt.RightButton):
+            return super().mousePressEvent(event)
+        name = 'A' if button == Qt.LeftButton else 'B'
+        self._cursors[name] = start + self._nearest(event.position().x(), times)
+        self._show_measurement()
+        self.update()
+
+    def _show_measurement(self):
+        if not self._cursors:
+            return
+        model = self._model
+        if self.preview is None and min(self._cursors.values()) <= model.total - len(model.times):
+            self._cursors.clear()
+            self.measured.emit('游标所在样本已移出采样窗口')
+            return
+        if len(self._cursors) < 2:
+            self.measured.emit('左键放置 A，右键放置 B')
+            return
+        a, b = self._cursors['A'], self._cursors['B']
+        if self.preview is not None:
+            dt = (b - a) / 100
+            delta = {name: values[b - 1] - values[a - 1] for name, values in self.preview.items()}
+        else:
+            offset = model.total - len(model.times) + 1
+            result = model.measure(a - offset, b - offset)
+            dt, delta = result['delta_s'], result['delta']
+        parts = [f'B − A    Δt {dt:.6g} s']
+        for key, value in delta.items():
+            parts.append(f'Δ{key} {value:.6g}' if value is not None else f'Δ{key} 超出范围')
+        self.measured.emit('    ·    '.join(parts))
+
     def refresh(self):
+        self._show_measurement()
         self.update()
 
     def leaveEvent(self, event):
@@ -61,7 +142,8 @@ class PlotWidget(QWidget):
         p.setBrush(QColor(c['panel']))
         p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 10, 10)
         data = self.preview if self.preview is not None else (self._model.channels if self._model else {})
-        series = [(name, tuple(values)) for name, values in data.items()]
+        times, first, start = self._window()
+        series = [(name, tuple(values)[first:first + len(times)]) for name, values in data.items()]
         available = [v for _, values in series for v in values if isfinite(v)]
         if not available:
             p.setPen(QColor(c['muted']))
@@ -79,20 +161,25 @@ class PlotWidget(QWidget):
             pad = 1
         low -= pad
         high += pad
-        area = QRectF(self.rect()).adjusted(72, 68, -28, -40)
+        area = self._area()
+        span = times[-1] - times[0]
         if area.width() <= 0 or area.height() <= 0:
             p.end()
             return
 
         def point(i, v):
-            x = area.right() if n < 2 else area.left() + area.width() * i / (n - 1)
+            fraction = (times[i] - times[0]) / span if span > 0 else i / max(n - 1, 1)
+            x = area.right() if n < 2 else area.left() + area.width() * fraction
             return QPointF(x, area.bottom() - area.height() * ((v / scale - low) / (high - low)))
 
         p.setPen(QPen(QColor(c['line']), 1, Qt.DashLine))
         for i in range(5):
             y = area.top() + area.height() * i / 4
             p.drawLine(QPointF(area.left(), y), QPointF(area.right(), y))
-        indices = sorted({round((n - 1) * i / 5) for i in range(6)})
+        indices = []
+        for i in sorted({round((n - 1) * j / 5) for j in range(6)}):
+            if not indices or point(i, 0).x() - point(indices[-1], 0).x() >= 80:
+                indices.append(i)
         for i in indices:
             x = point(i, 0).x()
             p.drawLine(QPointF(x, area.top()), QPointF(x, area.bottom()))
@@ -102,10 +189,20 @@ class PlotWidget(QWidget):
             value = (high - (high - low) * i / 4) * scale
             p.drawText(QRectF(2, y - 10, 59, 20), Qt.AlignVCenter | Qt.AlignRight, f'{value:.4g}')
         for i in indices:
-            p.drawText(QRectF(point(i, 0).x() - 23, area.bottom() + 8, 46, 20), Qt.AlignCenter, str(i + 1))
+            tick = f'{times[i]:.5g} s' if span or n == 1 else f'#{start + i}'
+            p.drawText(QRectF(point(i, 0).x() - 40, area.bottom() + 8, 80, 20), Qt.AlignCenter, tick)
+        marks = dict(self._cursors)
+        if self.preview is None and self._model.trigger_sample:
+            marks['触发'] = self._model.trigger_sample
+        for key, sample in marks.items():
+            if start <= sample < start + n:
+                x = point(sample - start, 0).x()
+                p.setPen(QPen(QColor(c[{'A': 'accent', 'B': 'violet'}.get(key, 'error')]), 1.5, Qt.DashLine))
+                p.drawLine(QPointF(x, area.top()), QPointF(x, area.bottom()))
+                p.drawText(QRectF(x - 20, area.top() - 22, 40, 20), Qt.AlignCenter, key)
 
         hovering = self._pointer is not None and area.contains(self._pointer)
-        focus = round((self._pointer.x() - area.left()) * (n - 1) / area.width()) if hovering else n - 1
+        focus = self._nearest(self._pointer.x(), times) if hovering else n - 1
         if hovering:
             p.setPen(QPen(QColor(c['muted']), 1, Qt.DashLine))
             x = point(focus, 0).x()
@@ -138,7 +235,8 @@ class PlotWidget(QWidget):
         p.end()
 
     def _legend(self, p, c, series, n, focus, hovering):
-        caption = f'采样点 {focus + 1} / {n}' if hovering else f'最新值  ·  {n} 个采样点'
+        times, _, start = self._window()
+        caption = f'#{start + focus}  ·  {times[focus]:.6g} s  ·  {self.zoom:.2g}×'
         if self.preview is not None:
             caption = '示例数据  ·  ' + caption
         p.setPen(QColor(c['violet' if self.preview is not None else 'muted']))

@@ -637,7 +637,23 @@ class ToolPagesMixin:
         self.btn_plot_example.setToolTip('预览三路模拟电压。不会读写串口或修改真实曲线。')
         set_button_icon(self.btn_plot_example, 'activity', tone='violet')
         plot_ctrl.addWidget(self.btn_plot_example)
+        self.btn_plot_export = QPushButton('导出 CSV')
+        self.btn_plot_export.clicked.connect(self.export_plot_csv)
+        plot_ctrl.addWidget(self.btn_plot_export)
         plot_layout.addLayout(plot_ctrl)
+        self.plot_channel = QLineEdit()
+        self.plot_channel.setPlaceholderText('通道名，默认首路')
+        self.plot_edge = QComboBox()
+        self.plot_edge.addItems(['连续采集', '上升沿', '下降沿'])
+        self.plot_level = QLineEdit()
+        self.plot_level.setPlaceholderText('触发阈值')
+        self.plot_post = QSpinBox()
+        self.plot_post.setRange(0, 499)
+        self.plot_post.setValue(50)
+        self.plot_post.setSuffix(' 点')
+        self.btn_plot_reset = QPushButton('重置视图')
+        plot_layout.addLayout(row(QLabel('触发'), self.plot_edge, self.plot_channel, self.plot_level,
+                                  QLabel('触发后'), self.plot_post, self.btn_plot_reset))
         # 批12：曲线使用说明（正则写法），常驻显示便于查阅
         self.plot_help_label = QLabel(
             "<b>写法：捕获组 () 即通道</b>，未命名组依次 ch1/ch2…，命名组取组名。示例："
@@ -655,7 +671,23 @@ class ToolPagesMixin:
         self.btn_plot_example.toggled.connect(self.btn_plot_clear.setDisabled)
         self.btn_plot_example.toggled.connect(
             lambda active: self.btn_plot_example.setText('退出示例' if active else '示例波形'))
+        self.btn_plot_example.toggled.connect(self.btn_plot_export.setDisabled)
+        self.btn_plot_reset.clicked.connect(self.plot_view.reset_view)
         plot_layout.addWidget(self.plot_view, 1)
+        instructions = '横轴为主机接收时间，同一时刻用序号显示。滚轮缩放，左键游标 A，右键游标 B。'
+        self.plot_measurement = QLabel(instructions)
+        self.plot_measurement.setTextFormat(Qt.PlainText)
+        self.plot_measurement.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.plot_measurement.setMinimumWidth(0)
+        self.plot_measurement.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        def measurement(text):
+            self.plot_measurement.setText(text or instructions)
+            self.plot_measurement.setToolTip(text or instructions)
+        self.plot_view.measured.connect(measurement)
+        plot_layout.addWidget(self.plot_measurement)
+        from aibox.ui.fault_panel import FaultPanel
+        self.fault_panel = FaultPanel(self)
+        plot_layout.addWidget(self.fault_panel)
         plot_layout.addWidget(self.plot_help_label)
 
         return tab_plot

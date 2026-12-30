@@ -102,6 +102,8 @@ class WorkspaceMixin:
         return settings
 
     def _workspace_busy(self):
+        if self.fault_panel.active:
+            return True
         if self.reconnect.active:
             return True
         if self.shared_connections.links or self.shared_connections.action.active:
@@ -232,6 +234,11 @@ class WorkspaceMixin:
     def _reset_workspace_views(self):
         self.handle_clear_view()
         self._plot_running = False
+        self._plot_options_enabled(True)
+        self.plot_edge.setCurrentIndex(0)
+        self.plot_level.clear()
+        self.plot_channel.clear()
+        self.plot_post.setValue(50)
         self.btn_plot_example.setChecked(False)
         self.btn_plot_example.setEnabled(True)
         self.btn_plot_toggle.setText('启动')

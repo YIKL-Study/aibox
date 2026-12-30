@@ -1,78 +1,118 @@
-"""实时曲线数据模型（批12 功能①）
-
-提取规则为正则表达式：捕获组即通道（命名组用组名，未命名组依次 ch1/ch2…），
-一行多个捕获组一次产出多个通道数据点。每通道环形保留最近 MAX_POINTS 点，
-纯逻辑无 Qt 依赖，便于单元测试与复用。
-"""
-import re
+"""Bounded UART sampling with host arrival times and single-shot triggering."""
 from collections import OrderedDict, deque
+import csv
+import io
+import math
+import re
+import time
 
 
 class PlotModel:
-    """曲线数据模型：正则提取 RX 行数值 → 多通道时间序列（点数有界）"""
-
-    MAX_POINTS = 500  # 每通道保留的最近点数上限
+    MAX_POINTS = 500
 
     def __init__(self):
-        self._pattern_text = ""
+        self._pattern_text = ''
         self._regex = None
-        self.channels = OrderedDict()  # 通道名 → deque(maxlen=MAX_POINTS)
+        self.channels = OrderedDict()
+        self.times = deque(maxlen=self.MAX_POINTS)
+        self._trigger = None
+        self.clear()
 
     @property
     def pattern_text(self):
-        """当前提取规则文本（未设置时为空串）"""
         return self._pattern_text
 
     def set_pattern(self, pattern):
-        """设置提取规则（正则）：编译失败抛 ValueError 且保持原状态不变
-
-        规则变更后通道结构重建：旧通道与旧数据不再复用，避免新旧语义混淆。
-        """
         if pattern == self._pattern_text:
             return
         try:
             regex = re.compile(pattern) if pattern else None
-        except re.error as e:
-            raise ValueError("非法正则规则: %s" % e) from None
-        self._pattern_text = pattern
-        self._regex = regex
-        # 重新按序构建通道名：命名组用组名，未命名组用 chN
-        self.channels = OrderedDict()
-        if regex is None:
-            return
-        for i in range(1, regex.groups + 1):
-            name = self._group_name(regex, i)
-            self.channels[name] = deque(maxlen=self.MAX_POINTS)
+        except re.error as exc:
+            raise ValueError('非法正则规则: %s' % exc) from None
+        if regex and not 1 <= regex.groups <= 64:
+            raise ValueError('提取规则需要 1–64 个数值捕获组')
+        names = []
+        if regex:
+            groups = {i: key for key, i in regex.groupindex.items()}
+            names = [groups.get(i, f'ch{i}') for i in range(1, regex.groups + 1)]
+            if len(set(names + ['sample', 'elapsed_s'])) != len(names) + 2:
+                raise ValueError('通道名称重复或与 CSV 标题冲突')
+        self._pattern_text, self._regex = pattern, regex
+        self.channels = OrderedDict((name, deque(maxlen=self.MAX_POINTS)) for name in names)
+        self._trigger = None
+        self.clear()
 
-    @staticmethod
-    def _group_name(regex, index):
-        """取正则第 index 个捕获组的通道名：命名组名，否则 chN"""
-        for name, idx in regex.groupindex.items():
-            if idx == index:
-                return name
-        return "ch%d" % index
+    def arm(self, channel=None, edge=None, level=0, post=0):
+        if edge:
+            channel = channel or next(iter(self.channels), '')
+            if channel not in self.channels or edge not in ('rising', 'falling'):
+                raise ValueError('请检查触发通道和方向')
+            if not math.isfinite(level) or type(post) is not int or not 0 <= post < self.MAX_POINTS:
+                raise ValueError('触发阈值必须有限，触发后采样数须为 0–499')
+            self._trigger = channel, edge, level, post
+        else:
+            self._trigger = None
+        self._previous = self.trigger_sample = None
+        self.frozen = False
 
-    def feed_line(self, text):
-        """喂入一行 RX 文本：命中规则时各捕获组转为 float 追加通道
-
-        返回本行提取出的数值列表；未命中 / 捕获组非数值时返回 []（不抛异常）。
-        """
-        if self._regex is None:
+    def feed_line(self, text, timestamp=None):
+        if not self._regex or self.frozen:
             return []
-        m = self._regex.search(text)
-        if m is None:
+        match = self._regex.search(text)
+        if not match:
             return []
-        values = []
-        for g in m.groups():
-            try:
-                values.append(float(g))
-            except (TypeError, ValueError):
-                return []  # 任一组非数值：整行视为非数据行，不产生残缺点
-        for name, v in zip(self.channels, values):
-            self.channels[name].append(v)
+        try:
+            values = [float(item) for item in match.groups()]
+        except (TypeError, ValueError):
+            return []
+        if not all(map(math.isfinite, values)):
+            return []
+        stamp = time.monotonic() if timestamp is None else timestamp
+        if not math.isfinite(stamp):
+            raise ValueError('无效采样时间')
+        if self._origin is None:
+            self._origin = stamp
+        elapsed = stamp - self._origin
+        if self.times and elapsed < self.times[-1]:
+            raise ValueError('采样时间倒退')
+        self.times.append(elapsed)
+        self.total += 1
+        for data, value in zip(self.channels.values(), values):
+            data.append(value)
+        if self._trigger:
+            channel, edge, level, post = self._trigger
+            current = self.channels[channel][-1]
+            if self._previous is not None and self.trigger_sample is None:
+                if ((edge == 'rising' and self._previous < level <= current)
+                        or (edge == 'falling' and self._previous > level >= current)):
+                    self.trigger_sample = self.total
+            self._previous = current
+            if self.trigger_sample is not None and self.total - self.trigger_sample >= post:
+                self.frozen = True
         return values
 
+    def measure(self, a, b):
+        if not all(type(i) is int and 0 <= i < len(self.times) for i in (a, b)):
+            raise ValueError('游标超出采样窗口')
+        delta = {name: values[b] - values[a] for name, values in self.channels.items()}
+        return dict(delta_s=self.times[b] - self.times[a],
+                    delta={k: v if math.isfinite(v) else None for k, v in delta.items()})
+
+    def export_csv(self, path):
+        from aibox.core.resources import write_outputs
+        if not self.times:
+            raise ValueError('没有可导出的真实采样数据')
+        stream = io.StringIO(newline='')
+        writer = csv.writer(stream)
+        writer.writerow(['sample', 'elapsed_s', *self.channels])
+        for i, row in enumerate(zip(self.times, *self.channels.values()), self.total - len(self.times) + 1):
+            writer.writerow([i, f'{row[0]:.9f}', *row[1:]])
+        return write_outputs({path: stream.getvalue().encode('utf-8-sig')})[0]
+
     def clear(self):
-        """清空全部通道数据（规则与通道结构保持不变）"""
-        for d in self.channels.values():
-            d.clear()
+        for data in self.channels.values():
+            data.clear()
+        self.times.clear()
+        self._origin = self._previous = self.trigger_sample = None
+        self.frozen = False
+        self.total = 0

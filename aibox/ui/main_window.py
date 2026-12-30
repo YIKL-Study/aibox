@@ -193,6 +193,8 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
         self._build_ui()
         self.reconnect = SerialReconnect(self)
         # 批12 功能①：曲线数据模型与运行状态（规则变更/启停由按钮 handler 管理）
+        self._plot_epoch = 0
+        self._plot_partial = b''
         self._plot_model = PlotModel()
         self.plot_view.set_model(self._plot_model)
         self._plot_running = False
@@ -1125,6 +1127,7 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
             self.reconnect.lost()
         else:
             self.reconnect.cancel(quitting=self._bridge_shutdown)
+        self.fault_panel.stop()
         self._stop_forward()  # 批14：退出时停止网络转发
         self._stop_assist()   # 批15：退出时断开网络助手
         self._timer.stop();self._timer_active=False;self.btn_timer_send.setText('开始定时')
@@ -1811,6 +1814,14 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
 
     def closeEvent(self, event):
         """窗口关闭：先保存 UI 设置（下次启动恢复），再清理连接"""
+        if self.fault_panel.active:
+            event.ignore()
+            if not self.fault_panel._cancel.is_set():
+                self.fault_panel.stop('window_closed')
+            if not getattr(self, '_waiting_for_report', False):
+                self._waiting_for_report = True
+                self.fault_panel.activity_changed.connect(self._after_capture, Qt.SingleShotConnection)
+            return
         try:
             self._save_settings()
         except (OSError, ValueError, TypeError) as exc:
@@ -2311,10 +2322,7 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
                 self._recolor_last_line(color)
                 self._line_color = color
         # 批12 功能①：行关闭时喂曲线（仅运行中 + RX 行 + 实时数据，重建回放不重复采样）
-        if (not self._rebuilding and self._plot_running
-                and self._line_open and self._line_start_rx and self._line_buf):
-            if self._plot_model.feed_line(self._line_buf):
-                self.plot_view.refresh()
+        # Plot sampling uses the original RX stream, independently of display mode.
         self._line_open = False
         self._line_buf = ""
         self._line_raw = ""
@@ -2355,7 +2363,7 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
 
     def _on_data(self, data):
         """读取线程回调：只进缓冲，UI 操作一律留给主线程（AC-009）"""
-        self._pending.append(data)
+        self._pending.append((data, time.monotonic(), self._plot_epoch if self._plot_running else None))
         # 批22：AI 命令桥在等回应 → RX 原始字节同步投递捕获队列（expect 匹配数据源）
         capture=self._rx_capture
         if capture is not None:
@@ -2390,12 +2398,16 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
             while self._pending:
                 chunk = self._pending.popleft()
                 if chunk is None:
+                    self._plot_partial = b''
                     self._events.append(('rx_boundary', b''))
                     self._ingest('rx_boundary', b'')
                     continue
+                chunk, stamp, epoch = chunk
                 if len(chunk) > DISPLAY_CHUNK_BYTES:
-                    self._pending.appendleft(chunk[DISPLAY_CHUNK_BYTES:])
+                    self._pending.appendleft((chunk[DISPLAY_CHUNK_BYTES:], stamp, epoch))
                     chunk = chunk[:DISPLAY_CHUNK_BYTES]
+                if self._plot_running and epoch == self._plot_epoch:
+                    self._sample_plot(chunk, stamp)
                 self._rx_chunks.append(chunk)
                 consumed += len(chunk)
                 self._events.append(("rx", chunk))
@@ -2484,22 +2496,68 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
 
     # ---- 实时曲线（批12 功能①）----
 
+    def _after_capture(self):
+        self._waiting_for_report = False
+        QTimer.singleShot(0, self.close)
+
+    def _sample_plot(self, chunk, stamp):
+        parts = re.split(br'[\r\n]', self._plot_partial + chunk)
+        self._plot_partial = parts.pop()[-65536:]
+        changed = False
+        for part in parts:
+            if part and self._plot_model.feed_line(part.decode('utf-8', 'replace'), stamp):
+                changed = True
+                if self._plot_model.frozen:
+                    self.handle_plot_toggle()
+                    self.statusBar().showMessage(f'采集已冻结 · 触发点 #{self._plot_model.trigger_sample}')
+                    break
+        if changed:
+            self.plot_view.refresh()
+
+    def export_plot_csv(self):
+        from PySide6.QtWidgets import QFileDialog
+        name, _ = QFileDialog.getSaveFileName(self, '导出最近的采样点', '', 'CSV (*.csv)')
+        if name:
+            try:
+                path = self._plot_model.export_csv(name)
+                self.statusBar().showMessage('曲线数据已保存到 ' + path)
+            except (OSError, ValueError) as exc:
+                self.statusBar().showMessage(str(exc))
+
+    def _plot_options_enabled(self, enabled):
+        for control in (self.plot_pattern_edit, self.plot_edge, self.plot_channel, self.plot_level, self.plot_post):
+            control.setEnabled(enabled)
+
     def handle_plot_toggle(self):
         """曲线启停切换：非法/空规则不允许启动，停止后已收集数据保留供查看"""
         if self._plot_running:
             self._plot_running = False
             self.btn_plot_toggle.setText("启动")
             self.btn_plot_example.setEnabled(True)
+            self._plot_options_enabled(True)
             self.statusBar().showMessage("曲线已停止")
             return
         try:
-            self._plot_model.set_pattern(self.plot_pattern_edit.text().strip())
+            pattern = self.plot_pattern_edit.text().strip()
+            if not pattern:
+                raise ValueError('请输入曲线提取规则')
+            edge = (None, 'rising', 'falling')[self.plot_edge.currentIndex()]
+            level = float(self.plot_level.text()) if edge else 0
+            model = self._plot_model
+            if pattern != model.pattern_text:
+                model = PlotModel()
+                model.set_pattern(pattern)
+            model.arm(self.plot_channel.text().strip(), edge, level, self.plot_post.value())
+            if model is not self._plot_model:
+                self._plot_model = model
+                self.plot_view.set_model(model)
+                self.plot_view.reset_view()
         except ValueError as e:
             self.statusBar().showMessage(str(e))
             return
-        if not self._plot_model.pattern_text:
-            self.statusBar().showMessage("请输入曲线提取规则")
-            return
+        self._plot_epoch += 1
+        self._plot_partial = b''
+        self._plot_options_enabled(False)
         self.btn_plot_example.setChecked(False)
         self.btn_plot_example.setEnabled(False)
         self.plot_view.refresh()
@@ -2509,8 +2567,10 @@ class MainWindow(WorkspaceMixin, SerialOwnershipMixin, ToolPagesMixin, QMainWind
 
     def handle_plot_clear(self):
         """清空曲线数据（运行状态与规则不变）"""
+        self._plot_epoch += 1
+        self._plot_partial = b''
         self._plot_model.clear()
-        self.plot_view.refresh()
+        self.plot_view.reset_view()
 
     # ---- 协议帧解析（批12 功能②）----
 

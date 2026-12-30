@@ -1,4 +1,21 @@
-# 通过 CLI 使用 aibox 4.2
+# 通过 CLI 使用 aibox 4.3
+
+## 4.3 · 曲线测量与故障抓取
+
+曲线与故障抓取可独立使用。曲线只取 RX，现场按时间保留 RX/TX。无需另开串口。也可以在已有的 aibox 文本日志上回放。
+
+```powershell
+aibox-cli plot --input serial.log --pattern 'temp=(?P<temp>-?\d+\.?\d*)' --csv temperatures.csv --cursors 1 2
+aibox-cli plot --input serial.log --pattern 'temp=(-?\d+\.?\d*)' --edge rising --level 50 --post 20
+aibox-cli capture replay --input serial.log --log-dir logs --before 30 --after 10
+aibox-cli capture monitor --log-dir logs --seconds 120 --trigger HardFault --heartbeat ALIVE --silence 5
+aibox-cli capture list --log-dir logs
+aibox-cli capture show --input logs/captures/REPORT.json
+```
+
+`plot` 返回最近 500 个采样点的窗口摘要，游标序号从 1 开始，差值按 B 减 A。触发通道默认首路，可用 `--channel` 指定名称。遇到上升沿或下降沿后保留指定数量的后续点并冻结。时间取自日志时间戳，缺少帧边界或时间精度时请核对设备数据。
+
+`capture monitor` 只跟踪指定目录中新追加的日志，`capture replay` 从文件开头回放。GUI 可直接订阅主串口。默认触发词 HardFault，额外标记 ERROR，60 秒内 3 次 BOOT 也会触发。心跳留空关闭。匹配不区分大小写，关键词命中仅为线索。每个窗口默认含触发前 30 秒和后 10 秒，重叠事件合并。报告位于日志目录的 `captures` 子目录，单次最多 32 份，每份最多 4096 条、每条最多 1024 字符。请检查 `complete`、`truncated`、`observed_before_s` 和 `reason`。报告可能含原始设备数据，外发前核对。
 
 ## 4.2 · 烧录器参数、枚举和预检
 
