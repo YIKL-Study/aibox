@@ -18,6 +18,9 @@ API = f'https://api.github.com/repos/{REPOSITORY}/releases/latest'
 RELEASES = f'https://github.com/{REPOSITORY}/releases'
 MAX_RESPONSE = 512 * 1024
 MAX_NOTES = 16384
+MAX_INSTALLER = 1024 ** 3
+MAX_CHECKSUM = 1024
+SHA256 = re.compile(r'[0-9a-fA-F]{64}')
 _VERSION = re.compile(r'[vV]?((?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2})')
 
 _ERRORS = {
@@ -123,6 +126,33 @@ def _downloads(assets, tag, version):
     return [found[name] for name in known if name in found]
 
 
+def _installer(assets, tag, version):
+    name = f'aibox-Setup-{version}-Windows-x64.exe'
+    url = f'{RELEASES}/download/{tag}/{name}'
+
+    def matching(filename, limit):
+        rows = [item for item in assets if isinstance(item, dict) and item.get('name') == filename]
+        if len(rows) != 1:
+            return None
+        item = rows[0]
+        if (item.get('state') == 'uploaded' and type(item.get('size')) is int
+                and 0 < item['size'] <= limit
+                and item.get('browser_download_url') == f'{RELEASES}/download/{tag}/{filename}'):
+            return item
+        return None
+
+    binary = matching(name, MAX_INSTALLER)
+    if binary is None:
+        return None
+    info = dict(tag=tag, name=name, url=url, bytes=binary['size'])
+    digest = binary.get('digest')
+    if isinstance(digest, str) and digest.startswith('sha256:') and SHA256.fullmatch(digest[7:]):
+        return dict(info, sha256=digest[7:].lower())
+    if matching(name + '.sha256', MAX_CHECKSUM):
+        return dict(info, checksum_url=url + '.sha256')
+    return None
+
+
 def describe(doc, current=__version__):
     """Ignore remote HTML and generate the release page from a validated stable tag."""
     current, local = _version(current)
@@ -154,10 +184,13 @@ def describe(doc, current=__version__):
         status, message = 'ahead', f'当前版本高于已发布的 {latest}，无需降级。'
     body = body.replace('\r\n', '\n').replace('\r', '\n')
     notes = ''.join(c for c in body[:MAX_NOTES] if c.isprintable() or c in '\n\t')
-    return dict(status=status, current=current, latest=latest, tag=tag, update_available=remote > local,
-                message=message, release_url=f'{RELEASES}/tag/{tag}', published_at=stamp,
-                downloads=_downloads(doc.get('assets', []), tag, latest),
-                notes=notes, notes_truncated=len(body) > MAX_NOTES)
+    assets = doc.get('assets', [])
+    result = dict(status=status, current=current, latest=latest, tag=tag, update_available=remote > local,
+                  message=message, release_url=f'{RELEASES}/tag/{tag}', published_at=stamp,
+                  downloads=_downloads(assets, tag, latest), notes=notes, notes_truncated=len(body) > MAX_NOTES)
+    if remote > local and (installer := _installer(assets, tag, latest)):
+        result['installer'] = installer
+    return result
 
 
 def worker(output):

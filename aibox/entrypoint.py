@@ -13,6 +13,9 @@ def main(argv=None, *, cli=False):
     if len(args) == 2 and args[0] == '--aibox-update-worker':
         from aibox.core.updates import worker
         return worker(args[1])
+    if len(args) == 4 and args[0] == '--aibox-download-worker':
+        from aibox.core.update_install import worker
+        return worker(*args[1:])
     if len(args) == 2 and args[0] == '--aibox-hid-worker':
         from aibox.core.usb_hid import worker
         return worker(args[1])

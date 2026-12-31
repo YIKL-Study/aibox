@@ -4,7 +4,7 @@
 
 在目标已暂停的 GDB 会话中，用 `session call ID gdb_operation` 调用 `watch_read`，传入 `expressions` 列表。核对目标、变量类型、`writable` 和当前值。用户确认要改值后，用同一会话的 `watch_write` 传入 `expression`、数值字符串 `value`、原始回读字符串 `expected_value`，以及读取结果中的 `status.stop_id`。检查返回的 `value` 和 `confirmed`。命令及 JSON 示例见 [Watch 操作](../.agents/skills/aibox/references/stm32.md#watch-variables)。
 
-## 4.9 · 更新检查与性能优化
+## 检查更新与安装新版
 
 打开左下角「关于」即可查看本机版本，点「复制版本信息」可复制系统、Python 和 Qt 版本。点击「检查更新」才会匿名查询 [YIKL-Study/aibox 的公开正式版](https://github.com/YIKL-Study/aibox/releases)。可在检查中取消或关闭对话框。启动、打开「关于」或查看本机版本都不会触发更新请求。
 
@@ -26,9 +26,15 @@ aibox-cli update check --timeout 20
 
 检查成功时退出码为 0，检查失败时为 1。版本按主版本、次版本、修订号逐段比较。只读取正式发布信息，推送到 main 的源码提交不会触发安装包更新提示。更新说明以纯文本显示，较长时 `notes_truncated` 为真。文件列表 `downloads` 只包含与本仓库发布规则相符的已上传文件。列表为空时请在发布页核对实际内容。
 
-**手动升级**
+### 在应用内下载安装包
 
-1. 选择「前往 GitHub 下载页」后，浏览器才会打开对应的发布页。检查不会下载安装包或执行其中的程序。请核对版本、平台和对应的校验文件。
+1. 在 Windows 版检测到更新的正式版和对应的 Windows x64 离线安装包后，点「下载安装包」并选择文件夹。界面显示接收进度，可随时取消。
+2. 下载后校验 SHA-256。校验通过才会保存安装包并询问是否打开安装向导。选择「否」可保留文件，稍后点击「启动安装…」或「打开所在文件夹」。启动前会再次校验本地文件。
+3. 在安装向导里开始安装前，请保存工程、关闭 aibox 窗口，并结束自己的 CLI 会话。下载需要联网，安装可以离线完成。
+
+### 从发布页下载
+
+1. 「前往 GitHub 下载页」可打开浏览器。请核对版本、平台和对应的校验文件。
 2. 先保存工程，关闭窗口，检查 `aibox-cli session list`，结束自己仍在使用的会话。Windows 安装版可在原安装目录运行新版安装程序。便携版请完整解压到新目录，保留旧目录中的配置和日志。
 3. 重新打开终端，执行 `aibox-cli --version` 确认实际调用的版本。需要同步 AI Skill 时，从新安装目录把整个 `.agents/skills/aibox` 文件夹复制到相应客户端，保留 references。
 

@@ -116,8 +116,8 @@ class ProcessHandle:
 
 
 def run_process(argv, cwd=None, timeout=60, cancel=None, register=None, log_path=None,
-                logger=None, max_output=2 * 1024 ** 2, tail_bytes=65536):
-    """Drain all output but retain a bounded log/tail. Never executes through a shell."""
+                logger=None, max_output=2 * 1024 ** 2, tail_bytes=65536, on_tick=None):
+    """Drain output with a bounded log/tail and optionally poll state from the caller thread."""
     if not isinstance(argv, list) or not argv or any(not isinstance(a, str) or '\x00' in a for a in argv):
         raise ValueError('命令须为不含 NUL 的参数数组')
     if type(timeout) not in (int, float) or not 0.05 <= timeout <= 7200:
@@ -158,15 +158,20 @@ def run_process(argv, cwd=None, timeout=60, cancel=None, register=None, log_path
 
         reader = threading.Thread(target=drain, daemon=True)
         reader.start()
+        next_tick = started
         while process.poll() is None:
             if cancel is not None and cancel.is_set():
                 status = 'cancelled'
                 break
-            if time.monotonic() - started > timeout:
+            now = time.monotonic()
+            if now - started > timeout:
                 status = 'timeout'
                 break
             if state['error']:
                 raise OSError('读取/保存进程输出失败：' + state['error'])
+            if on_tick is not None and now >= next_tick:
+                on_tick()
+                next_tick = now + .2
             time.sleep(.025)
         if cancel is not None and cancel.is_set():
             status = 'cancelled'
