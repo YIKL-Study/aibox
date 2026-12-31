@@ -125,6 +125,24 @@ An independent GUI connection remains independent. GDB and aibox flashing use th
 
 For a CLI or task batch, use `python -m aibox gdb run --parameters JSON`, or task type `gdb`, with `{elf,host,port,gdb?,timeout?,commands:[{operation,parameters?}]}`. One connection is retained for that batch and always closed afterward. For breakpoint workflows use continue → wait_stop → reads; a `running` acknowledgement is not a breakpoint hit.
 
+### Watch variables
+
+Use aibox 5.0 or newer and inspect `aibox-cli session guide stm32`. Reuse the GDB connection that owns the target. Confirm the matching ELF/AXF and a stopped target before reading or writing. Watch accepts up to 16 variable paths such as `counter`, `state.speed`, `ptr->count` or `buf[3]`.
+
+Pass this object to `aibox-cli session call ID gdb_operation --stdin`.
+
+```json
+{"operation":"watch_read","parameters":{"expressions":["counter","state.speed"]}}
+```
+
+Inspect each row's `type`, `value`, `writable` and any error. After explicit authorization, send a write using that row's original `value` string as `expected_value` and the numeric `status.stop_id` from the same read response. Replace the illustrative values below with the actual read result and requested new value.
+
+```json
+{"operation":"watch_write","parameters":{"expression":"counter","value":"0x2A","expected_value":"7","stop_id":12345}}
+```
+
+Check the returned `value` and `confirmed`. An out-of-range value is rejected before assignment. An unconfirmed write or lost response needs a fresh read before any further write. A resumed or reconnected target needs a new read. Keep Watch in the persistent session. The separate `gdb run` batch supports the original diagnostic operations.
+
 ## Network diagnostics
 
 `network_diagnostics(operation,parameters)`:

@@ -315,7 +315,10 @@ def registry(service=None):
 
     @command
     def gdb_operation(operation: str='status', parameters: dict | None=None, view_id: str | None=None) -> dict:
-        """Structured GDB status/events/registers/backtrace/evaluate/memory/breakpoint_add/breakpoint_remove/halt/continue/step/next/finish/wait_stop/fault. No raw MI/CLI, assignments or function calls. Poll events cursors/lost. Explicit operations can affect target execution."""
+        """Structured GDB controls and diagnostics. watch_read takes 1–16 expressions on a paused target.
+        watch_write takes expression, literal string value, and the same stop_id. Supply expected_value
+        from the row to reject stale edits. Check confirmed and the returned value. Never retry a write
+        automatically. evaluate stays read-only. No raw MI/CLI or function calls."""
         return call(service.gdb_operation,operation,parameters,view_id=view_id)
 
     @command
@@ -326,10 +329,14 @@ def registry(service=None):
     @guide('stm32')
     def stm32_guide() -> str:
         import json
+        from aibox.core.gdb_bridge import OPERATIONS, WATCH_OPERATIONS
         return json.dumps(dict(build=dict(operation='inspect',parameters=dict(backend='cmake',project_dir='.',build_dir='build',configure=True,configure_args=['-G','Ninja'])),
             fault=dict(operation='fault',parameters=dict(core='cortex-m4',registers=dict(cfsr='0x8200',hfsr='0x40000000',bfar='0x20010000'))),
             snapshot=dict(tail_lines=100,include_settings=False,files=['build/app.elf']),
-            gdb=dict(connect=dict(elf='build/app.elf',host='127.0.0.1',port=3333),operations=['status','events','registers','backtrace','evaluate','memory','breakpoint_add','breakpoint_remove','halt','continue','step','next','finish','wait_stop','fault']),
+            gdb=dict(connect=dict(elf='build/app.elf',host='127.0.0.1',port=3333),operations=OPERATIONS + WATCH_OPERATIONS,
+                     watch_read=dict(expressions=['counter', 'state.speed']),
+                     watch_write=dict(expression='counter', value='0x2A', stop_id='<from watch_read status.stop_id>',
+                                      expected_value='<exact value from the same variable row>')),
             network=dict(operation='tcp',parameters=dict(host='127.0.0.1',port=3333,timeout=3)),
             notes=['External toolchains, GDB/addr2line and GDB Server are not bundled or launched automatically.','Long builds use task_start with type build; failed builds stop later task steps.','Only explicit targets are probed; no implicit reset/flash/retry.','Raw logs and arbitrary build output may contain sensitive business data despite known-field redaction.','GUI windows may explicitly bind a CLI GDB connection. Execution state and breakpoints are shared. connection_detach releases a view. gdb_disconnect affects all clients.','The ELF must match the actual running firmware.']),ensure_ascii=False)
 

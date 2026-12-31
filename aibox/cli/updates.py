@@ -16,6 +16,8 @@ def run(args):
         result = updates.check(timeout=args.timeout)
     except (ValueError, OSError, RuntimeError) as exc:
         message = str(exc) if isinstance(exc, ValueError) else '更新检查无法完成，请检查本地运行环境。'
-        result = dict(status='error', current=__version__, code=getattr(exc, 'code', 'check'), message=message)
+        details = exc.details if isinstance(exc, updates.UpdateError) else {}
+        result = dict(status='error', current=__version__, code=getattr(exc, 'code', 'check'),
+                      message=message, release_url=updates.RELEASES, **details)
     print(json.dumps(result, ensure_ascii=False))
     return int(result['status'] == 'error')

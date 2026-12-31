@@ -78,6 +78,8 @@ class UpdatePanel(TaskPage):
         if error or result is None:
             self.badge.show_value('检查失败', 'error')
             self.status.setText(error or '更新检查未完成。')
+            self._url = updates.RELEASES
+            self.open_page.setToolTip(self._url)
             return
         self.status.setText(result['message'])
         label, tone = {'available': ('有更新', 'accent'), 'current': ('已是最新', 'ok'),

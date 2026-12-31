@@ -3,6 +3,7 @@ import json
 import ipaddress
 import os
 import re
+import secrets
 import subprocess
 import threading
 import time
@@ -11,9 +12,38 @@ from pathlib import Path
 from aibox.core.cortex_debug import decode_fault, elf_info, u32
 from aibox.core.debug_tools import ResourceLease
 from aibox.core.process_tools import cancelled, executable, process_options
+from aibox.core.watch_values import watch_scalar
 
 OPERATIONS = ('status', 'events', 'registers', 'backtrace', 'evaluate', 'memory',
               'breakpoint_add', 'breakpoint_remove', 'halt', 'continue', 'step', 'next', 'finish', 'wait_stop', 'fault')
+WATCH_OPERATIONS = ('watch_read', 'watch_write')
+WATCH_LIMIT = 16
+_IDENTIFIER = r'[A-Za-z_][A-Za-z_0-9]*'
+_WATCH_PATH = re.compile(
+    rf'(?:::)?{_IDENTIFIER}(?:::{_IDENTIFIER})*'
+    rf'(?:(?:\.|->){_IDENTIFIER}|\[(?:0[xX][0-9a-fA-F]+|[0-9]+)\])*'
+)
+_WATCH_NUMBER = re.compile(r'[+-]?(?:0[xX][0-9a-fA-F]+|0[bB][01]+|(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)')
+
+
+def watch_expression(value):
+    if not isinstance(value, str) or len(value) > 256 or not _WATCH_PATH.fullmatch(value.strip()):
+        raise ValueError('请输入变量名、成员或固定下标，例如 counter、state.speed、buf[3]')
+    return value.strip()
+
+
+def watch_literal(value):
+    if isinstance(value, str) and len(value) <= 80:
+        value = value.strip()
+        if value in ('true', 'false'):
+            return '1' if value == 'true' else '0'
+        if _WATCH_NUMBER.fullmatch(value):
+            # GDB interprets a leading zero as octal for C integers. The Watch
+            # field uses decimal unless an explicit base prefix is present.
+            if re.fullmatch(r'[+-]?[0-9]+', value):
+                return str(int(value, 10))
+            return value
+    raise ValueError('请输入一个数值或 true / false，例如 -12、0xFF、0b1010、1.25')
 
 
 def launch_gdb(tool):
@@ -44,6 +74,8 @@ class GdbSession:
         self.closed = False
         self.dead = False
         self.target_state = 'connecting'
+        # A stop from a discarded session must not match a reconnected target.
+        self.stop_id = secrets.randbits(48)
         self.stop_reason = None
         self.elf_changed = False
         self.sequence = 0
@@ -74,8 +106,9 @@ class GdbSession:
             # unlike ordinary MI string parameters, quotes can become literal.
             # host/port were restricted to DNS/IP syntax above, so no quoting is needed.
             self.command('-target-select remote ' + endpoint)
-            if self.target_state == 'connecting':
-                self.target_state = 'connected'
+            with self.condition:
+                if self.target_state == 'connecting':
+                    self.target_state = 'connected'
         except BaseException:
             self.close()
             raise
@@ -104,9 +137,11 @@ class GdbSession:
                     if record.get('type') == 'notify' and record.get('message') in ('running', 'stopped'):
                         self.target_state = record['message']
                         if record['message'] == 'stopped':
+                            self.stop_id += 1
                             self.stop_reason = (record.get('payload') or {}).get('reason')
                             if str(self.stop_reason).startswith('exited'):
                                 self.target_state = 'exited'
+                        self.condition.notify_all()
                     self.sequence += 1
                     encoded = json.dumps(record, ensure_ascii=False)
                     event = record if len(encoded) <= 8192 else dict(type=record.get('type'), truncated=True, preview=encoded[:8192])
@@ -116,9 +151,10 @@ class GdbSession:
                 self.dead = True
                 self.condition.notify_all()
 
-    def command(self, command):
+    def command(self, command, *, ignore_cancel=False):
+        cancel = None if ignore_cancel else self.cancel
         with self.lock:
-            cancelled(self.cancel)
+            cancelled(cancel)
             if self.closed or self.dead or self.process.poll() is not None:
                 raise ValueError('GDB 会话已关闭')
             with self.condition:
@@ -127,7 +163,7 @@ class GdbSession:
                 self.process.stdin.write((str(self.token) + command + '\n').encode('utf-8'))
                 self.process.stdin.flush()
                 deadline = time.monotonic() + self.timeout
-                while self.reply is None and not self.closed and not self.dead and not (self.cancel and self.cancel.is_set()):
+                while self.reply is None and not self.closed and not self.dead and not (cancel and cancel.is_set()):
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
                         break
@@ -136,17 +172,18 @@ class GdbSession:
                 self.waiting = None
             if response is None:
                 self.close()
-                cancelled(self.cancel)
+                cancelled(cancel)
                 raise TimeoutError('GDB 无响应/连接结束，已关闭客户端；目标状态可能不确定，未重试')
             if response.get('message') == 'error':
                 raise ValueError('GDB：' + str(response.get('payload', {}).get('msg', '命令失败')))
             return response.get('payload') or {}
 
     def status(self):
-        return dict(connected=not self.closed and not self.dead and self.process is not None and self.process.poll() is None,
-                    target_state=self.target_state, stop_reason=self.stop_reason, elf=self.elf['path'], elf_sha256=self.elf['sha256'],
-                    elf_source_changed=self.elf_changed,
-                    tool=self.tool, host=self.host, port=self.port)
+        with self.condition:
+            return dict(connected=not self.closed and not self.dead and self.process is not None and self.process.poll() is None,
+                        target_state=self.target_state, stop_reason=self.stop_reason, stop_id=self.stop_id,
+                        elf=self.elf['path'], elf_sha256=self.elf['sha256'], elf_source_changed=self.elf_changed,
+                        tool=self.tool, host=self.host, port=self.port)
 
     def events(self, after=0, limit=100):
         if type(after) is not int or after < 0 or type(limit) is not int or not 1 <= limit <= 500:
@@ -166,6 +203,7 @@ class GdbSession:
             'halt': set(), 'continue': set(), 'step': set(), 'next': set(), 'finish': set(),
             'wait_stop': {'timeout'},
             'fault': {'core', 'frame_address', 'extended_frame'},
+            'watch_read': {'expressions'}, 'watch_write': {'expression', 'value', 'stop_id', 'expected_value'},
         }
         if operation not in allowed or set(p) - allowed[operation]:
             raise ValueError('未知 GDB 操作/参数')
@@ -173,11 +211,12 @@ class GdbSession:
             return self.status()
         if operation == 'events':
             return self.events(**p)
-        try:
-            stat = Path(self.elf['path']).stat()
-            self.elf_changed = (stat.st_size, stat.st_mtime_ns) != (self.elf['size'], self.elf['mtime_ns'])
-        except OSError:
-            self.elf_changed = True
+        if operation in WATCH_OPERATIONS:
+            with self.lock:
+                if operation == 'watch_read':
+                    return self._watch_read(p.get('expressions'))
+                return self._watch_write(p.get('expression'), p.get('value'), p.get('stop_id'), p.get('expected_value'))
+        self._check_elf()
         if self.elf_changed and operation in ('evaluate', 'backtrace', 'breakpoint_add', 'step', 'next', 'finish'):
             raise ValueError('调试 ELF 已变化/丢失，请使用匹配的符号文件重新连接；未重新加载或修改目标')
         if operation == 'wait_stop':
@@ -262,6 +301,123 @@ class GdbSession:
                    'step': '-exec-step', 'next': '-exec-next', 'finish': '-exec-finish'}[operation]
         result = self.command(command)
         return dict(result=result, status=self.status())
+
+    def _check_elf(self):
+        try:
+            stat = Path(self.elf['path']).stat()
+            self.elf_changed = (stat.st_size, stat.st_mtime_ns) != (self.elf['size'], self.elf['mtime_ns'])
+        except OSError:
+            self.elf_changed = True
+
+    def _watch_stop(self, stop_id=None):
+        status = self.status()
+        if not status['connected']:
+            raise ValueError('GDB 已断开')
+        if status['target_state'] != 'stopped':
+            raise ValueError('请先暂停目标，再读写 Watch 变量')
+        if stop_id is not None and stop_id != status['stop_id']:
+            raise ValueError('暂停位置已变化，请先刷新 Watch 变量')
+        if self.elf_changed:
+            raise ValueError('调试 ELF 已变化或丢失，请重新连接匹配的符号文件')
+        return status
+
+    def _watch_object(self, expression):
+        item = self.command('-var-create - * ' + json.dumps(expression))
+        name = item.get('name', '')
+        if not isinstance(name, str) or not re.fullmatch(r'var[0-9]+', name):
+            raise ValueError('GDB 未返回有效的变量对象')
+        return name, item
+
+    def _delete_watch_object(self, name):
+        if not self.closed and not self.dead:
+            try:
+                self.command('-var-delete ' + name, ignore_cancel=True)
+            except (ValueError, OSError, TimeoutError):
+                # Preserve the read/write outcome even if disconnect prevents cleanup.
+                pass
+
+    def _watch_editable(self, name, item):
+        if watch_scalar(item.get('type', '')) is None:
+            return False
+        return self.command('-var-show-attributes ' + name).get('attr') == 'editable'
+
+    def _watch_read(self, expressions):
+        if not isinstance(expressions, list) or not 1 <= len(expressions) <= WATCH_LIMIT:
+            raise ValueError(f'请输入 1–{WATCH_LIMIT} 个 Watch 变量')
+        names = [watch_expression(expression) for expression in expressions]
+        self._check_elf()
+        stop_id = self._watch_stop()['stop_id']
+        rows = []
+        for expression in names:
+            cancelled(self.cancel)
+            self._watch_stop(stop_id)
+            try:
+                name, item = self._watch_object(expression)
+            except ValueError as exc:
+                cancelled(self.cancel)
+                self._watch_stop(stop_id)
+                rows.append(dict(expression=expression, error=str(exc)))
+                continue
+            try:
+                value = item.get('value')
+                row = dict(expression=expression, type=item.get('type', ''))
+                if not value or value in ('<optimized out>', '<unavailable>'):
+                    row['error'] = '当前作用域无法读取变量值，请检查调试符号、断点和优化设置'
+                else:
+                    row['value'] = value
+                    row['writable'] = self._watch_editable(name, item)
+                rows.append(row)
+            finally:
+                self._delete_watch_object(name)
+        return dict(variables=rows, status=self._watch_stop(stop_id))
+
+    def _watch_evaluate(self, expression):
+        return self.command('-data-evaluate-expression ' + json.dumps(expression)).get('value')
+
+    def _watch_write(self, expression, value, stop_id, expected_value=None):
+        expression = watch_expression(expression)
+        literal = watch_literal(value)
+        if type(stop_id) is not int or stop_id < 1:
+            raise ValueError('请先读取变量并提供当前暂停编号')
+        if expected_value is not None and not isinstance(expected_value, str):
+            raise ValueError('expected_value 应使用读取时返回的原始字符串')
+        self._check_elf()
+        self._watch_stop(stop_id)
+        name, item = self._watch_object(expression)
+        try:
+            if item.get('value') in (None, '', '<optimized out>', '<unavailable>'):
+                raise ValueError('当前作用域无法读取变量，已停止写入')
+            if not self._watch_editable(name, item):
+                raise ValueError('当前变量不可写，请选择已知数值类型的可编辑变量或成员')
+            if expected_value is not None and item['value'] != expected_value:
+                raise ValueError('变量值已变化，请刷新后再设置')
+            scalar = watch_scalar(item['type']).resolve(expression, self._watch_evaluate)
+            expected = scalar.number(literal)
+            self._check_elf()
+            self._watch_stop(stop_id)
+            # Only the generated object name and a validated literal enter this MI command.
+            try:
+                assigned = self.command(f'-var-assign {name} {literal}').get('value')
+            except (OSError, TimeoutError) as exc:
+                raise ValueError('未能确认目标是否已写入，请重新连接并刷新后核对') from exc
+            except ValueError as exc:
+                if self.cancel and self.cancel.is_set():
+                    raise ValueError('写入已取消，目标值可能已改变，请刷新后核对') from exc
+                raise
+            try:
+                self._watch_stop(stop_id)
+                # Evaluate again to read target state, rather than the cached variable object.
+                observed = self._watch_evaluate(expression)
+                if observed in (None, '', '<optimized out>', '<unavailable>'):
+                    raise ValueError('目标未返回可读值')
+                status = self._watch_stop(stop_id)
+            except (ValueError, OSError, TimeoutError) as exc:
+                raise ValueError('GDB 已接受写入，但回读失败，请刷新后核对：' + str(exc)) from exc
+            return dict(expression=expression, value=observed, type=item.get('type', ''),
+                        confirmed=scalar.matches(assigned, expected) and scalar.matches(observed, expected),
+                        status=status)
+        finally:
+            self._delete_watch_object(name)
 
     def close(self):
         with self.condition:

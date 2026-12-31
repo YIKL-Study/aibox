@@ -46,7 +46,7 @@ class SharedDevice:
             current = self.session.status()
             # Never pass connection dictionaries, credentials, command history or buffers.
             fields = (('host', 'port', 'username', 'fingerprint', 'terminal_open') if self.kind == 'ssh'
-                      else ('host', 'port', 'target_state', 'stop_reason', 'elf', 'elf_sha256', 'elf_source_changed'))
+                      else ('host', 'port', 'target_state', 'stop_reason', 'stop_id', 'elf', 'elf_sha256', 'elf_source_changed'))
             result = {name: current[name] for name in fields if name in current}
             result['connected'] = current['connected']
             if view and view.terminal:

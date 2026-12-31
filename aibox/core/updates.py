@@ -1,5 +1,5 @@
 """A manual, read-only check of the project's public GitHub release metadata."""
-from datetime import datetime
+from datetime import datetime, timezone
 from http.client import HTTPException
 import json
 from pathlib import Path
@@ -22,7 +22,8 @@ _VERSION = re.compile(r'[vV]?((?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2
 
 _ERRORS = {
     'timeout': '检查更新超时，请检查网络后重试。',
-    'limited': 'GitHub 暂时限制或拒绝了请求，请稍后再试。',
+    'limited': 'GitHub 更新查询触发限流，请稍后再试，或直接打开 Releases 页面。',
+    'forbidden': '更新接口返回 HTTP 403，访问被拒绝。请检查网络或代理，也可以直接打开 Releases 页面。',
     'network': '无法连接 GitHub，请检查网络、代理或系统证书。',
     'http': 'GitHub 没有返回可用的更新信息，请稍后再试。',
     'invalid': '更新信息格式无效，无法确认最新正式版。',
@@ -32,9 +33,32 @@ _ERRORS = {
 
 
 class UpdateError(ValueError):
-    def __init__(self, code):
+    def __init__(self, code, *, retry_after=None, rate_limit_reset=None):
         self.code = code if code in _ERRORS else 'worker'
-        super().__init__(_ERRORS[self.code])
+        self.details = {}
+        message = _ERRORS[self.code]
+        if self.code == 'limited':
+            if type(retry_after) is int and 0 < retry_after <= 86400:
+                self.details['retry_after'] = retry_after
+                message = f'GitHub 更新查询触发限流，请至少等待 {retry_after} 秒，或直接打开 Releases 页面。'
+            elif type(rate_limit_reset) is int and 0 < rate_limit_reset <= 4102444800:
+                self.details['rate_limit_reset'] = rate_limit_reset
+                reset = datetime.fromtimestamp(rate_limit_reset, timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
+                message = f'GitHub 更新查询额度已用完，请在 {reset} UTC 后再试，或直接打开 Releases 页面。'
+        super().__init__(message)
+
+
+def _header_seconds(value):
+    return int(value) if isinstance(value, str) and re.fullmatch(r'[0-9]{1,10}', value) else None
+
+
+def _http_error(status, headers):
+    retry_after = _header_seconds(headers.get('retry-after'))
+    exhausted = headers.get('x-ratelimit-remaining') == '0'
+    if status == 429 or (status == 403 and (exhausted or retry_after)):
+        reset = _header_seconds(headers.get('x-ratelimit-reset')) if exhausted else None
+        return UpdateError('limited', retry_after=retry_after, rate_limit_reset=reset)
+    return UpdateError('forbidden' if status == 403 else 'http')
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -55,7 +79,7 @@ def fetch():
         exc.close()
         if exc.code == 404:
             return None
-        raise UpdateError('limited' if exc.code in (403, 429) else 'http') from None
+        raise _http_error(exc.code, exc.headers or {}) from None
     except (URLError, OSError, HTTPException) as exc:
         timed_out = isinstance(getattr(exc, 'reason', exc), TimeoutError)
         raise UpdateError('timeout' if timed_out else 'network') from None
@@ -141,7 +165,7 @@ def worker(output):
     try:
         data = dict(release=fetch())
     except UpdateError as exc:
-        data = dict(error=exc.code)
+        data = dict(error=exc.code, **exc.details)
     with Path(output).open('x', encoding='utf-8') as stream:
         json.dump(data, stream, separators=(',', ':'))
     return 0
@@ -170,7 +194,8 @@ def check(*, timeout=15, cancel=None):
         if not isinstance(parsed, dict):
             raise UpdateError('worker')
         if isinstance(parsed.get('error'), str):
-            raise UpdateError(parsed['error'])
+            raise UpdateError(parsed['error'], retry_after=parsed.get('retry_after'),
+                              rate_limit_reset=parsed.get('rate_limit_reset'))
         if 'release' not in parsed:
             raise UpdateError('worker')
         return describe(parsed['release'])

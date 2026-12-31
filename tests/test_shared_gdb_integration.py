@@ -107,6 +107,28 @@ def test_window_and_cli_share_exact_gdb_generation(qtbot, worker_key, arm_elf, m
         assert call('gdb_operation', operation='wait_stop')['stop_reason'] == 'breakpoint-hit'
         assert sum(item.get('message') == 'running' and item['type'] == 'notify'
                    for item in call('gdb_operation', operation='events')['events']) == 1
+
+        watch = panel.watch
+        panel.debug_tabs.setCurrentWidget(watch)
+        watch.expression.setText('counter')
+        watch.add_button.click()
+        qtbot.waitUntil(lambda: watch.table.item(0, 1).text() == '7' and not panel.shared_busy,
+                        timeout=10000)
+        watch.quick_buttons['1'].click()
+        qtbot.waitUntil(lambda: watch.table.item(0, 3).text() == '已回读' and not panel.shared_busy,
+                        timeout=10000)
+        read = call('gdb_operation', operation='watch_read', parameters={'expressions': ['counter']})
+        assert read['variables'][0]['value'] == '1'
+        written = call('gdb_operation', operation='watch_write', parameters={
+            'expression': 'counter', 'value': '42', 'expected_value': '1',
+            'stop_id': read['status']['stop_id'],
+        })
+        assert written['confirmed'] and written['value'] == '42'
+        watch.quick_buttons['0'].click()
+        qtbot.waitUntil(lambda: '值已变化' in watch.feedback.text(), timeout=10000)
+        assert call('gdb_operation', operation='evaluate', parameters={'expression': 'counter'})['value'] == '42'
+        panel.debug_tabs.setCurrentWidget(panel.results)
+
         assert worker_key not in json.dumps(win._collect_settings())
         panel.detach_button.click()
         qtbot.waitUntil(lambda: not page.action.active, timeout=10000)

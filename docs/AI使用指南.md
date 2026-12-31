@@ -1,4 +1,8 @@
-# 通过 CLI 使用 aibox 4.9
+# 通过 CLI 使用 aibox 5.0
+
+## 5.0 · Watch 变量读写
+
+在目标已暂停的 GDB 会话中，用 `session call ID gdb_operation` 调用 `watch_read`，传入 `expressions` 列表。核对目标、变量类型、`writable` 和当前值。用户确认要改值后，用同一会话的 `watch_write` 传入 `expression`、数值字符串 `value`、原始回读字符串 `expected_value`，以及读取结果中的 `status.stop_id`。检查返回的 `value` 和 `confirmed`。命令及 JSON 示例见 [Watch 操作](../.agents/skills/aibox/references/stm32.md#watch-variables)。
 
 ## 4.9 · 更新检查与性能优化
 

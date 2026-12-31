@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGridLayout, Q
 from aibox.core.resources import write_outputs
 from aibox.core.stm32_tools import execute
 from aibox.ui.artifact_watch import ArtifactWatchPanel
+from aibox.ui.gdb_watch import WatchPanel
 from aibox.ui.workbench_visuals import ToolPageTabs
 from aibox.ui.task_page import TaskPage
 from aibox.ui.panels import Badge, OutputPanel, Section, form, highlight, hint, primary, split
@@ -44,7 +45,7 @@ class ToolPanel(TaskPage):
         self.activity_changed.connect(self._task_state)
 
     def _task_state(self):
-        if self._busy:
+        if self._busy and getattr(self, '_watch_operation', None) is None:
             self.state.show_value('执行中', 'accent')
             self.elapsed.hide()
         self.cancel_button.setEnabled(self._busy and getattr(self, 'shared_link', None) is None)
@@ -361,6 +362,15 @@ class GdbPanel(ToolPanel):
         self.session = None
         self.shared_link = None
         self._local_settings = None
+        self._watch_operation = None
+        # Keep the connection form visible while switching between output and Watch.
+        panes = self.layout.itemAt(0).widget()
+        self.debug_tabs = ToolPageTabs()
+        panes.replaceWidget(1, self.debug_tabs)
+        self.debug_tabs.addTab(self.results, '调试输出')
+        self.watch = WatchPanel(self.status, lambda: self.session)
+        self.watch.requested.connect(self.perform)
+        self.debug_tabs.addTab(self.watch, 'Watch 变量')
         self.shared_banner = QLabel()
         self.shared_banner.setWordWrap(True)
         self.shared_banner.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -394,6 +404,20 @@ class GdbPanel(ToolPanel):
             row.addWidget(button, index // 4, index % 4)
             self.operation_buttons[operation] = button
         self.results.body.addLayout(row)
+        watch_actions = QHBoxLayout()
+        self.watch_execution = {}
+        for action in ('halt', 'continue', 'step', 'next'):
+            button = QPushButton(self.operation_buttons[action].text())
+            button.clicked.connect(lambda checked=False, op=action: self.perform(op))
+            watch_actions.addWidget(button)
+            self.watch_execution[action] = button
+        watch_actions.addStretch()
+        watch_cancel = QPushButton('取消')
+        watch_cancel.clicked.connect(self._cancel.set)
+        watch_actions.addWidget(watch_cancel)
+        self.watch.body.insertLayout(1, watch_actions)
+        self.watch.updated.connect(self._watch_controls)
+        self.watch_cancel = watch_cancel
         self.finish_controls()
         self.defaults = super().settings()
         self.values['number'].textChanged.connect(self._update_remove_button)
@@ -409,11 +433,14 @@ class GdbPanel(ToolPanel):
 
     def settings(self):
         # Expressions and breakpoint locations can also belong to a different project.
-        return self._local_settings.copy() if self._local_settings is not None else super().settings()
+        if self._local_settings is not None:
+            return self._local_settings.copy()
+        return dict(super().settings(), watch_expressions=self.watch.expressions())
 
     def restore_settings(self, values):
         if self.shared_link is None:
             super().restore_settings(values)
+            self.watch.restore(values.get('watch_expressions', []))
 
     def attach_shared(self, link):
         if link.kind != 'gdb':
@@ -463,9 +490,9 @@ class GdbPanel(ToolPanel):
         link = self.shared_link
         shared = link is not None
         connected = self.session is not None
+        info = self.status()
         self.shared_banner.setVisible(shared)
         if shared:
-            info = link.status()
             connected = bool(info.get('connected'))
             state = ('共享 GDB · ' + str(info.get('target_state') or '已连接') if connected
                      else '共享 GDB 已失联 · ' + str(info.get('lost_reason') or '操作已停用，可解除绑定'))
@@ -495,7 +522,18 @@ class GdbPanel(ToolPanel):
         self.export_button.setEnabled(not self._busy and self.last_result is not None)
         for button in self.operation_buttons.values():
             button.setEnabled(connected and not self._busy)
+        self.watch.sync(info, self._busy)
         self._update_remove_button()
+
+    def _watch_controls(self):
+        info = self.watch.info
+        available = bool(info.get('connected')) and not self._busy
+        target = info.get('target_state')
+        self.watch_execution['halt'].setEnabled(available and target in ('running', 'connected'))
+        for action in ('continue', 'step', 'next'):
+            self.watch_execution[action].setEnabled(available and target == 'stopped')
+        self.watch_cancel.setVisible(self.shared_link is None)
+        self.watch_cancel.setEnabled(self._busy and self.shared_link is None)
 
     def connect_server(self):
         if self.active or self.owner._automation_active():
@@ -506,6 +544,7 @@ class GdbPanel(ToolPanel):
         p = {k: values[k] for k in ('elf', 'gdb', 'host', 'port', 'timeout')}
         project = self.owner._project
         base = project.path.parent if project else Path.cwd()
+        self.watch.reset_values()
         self.start_task(lambda: dict(resource=GdbSession(**p, base_dir=base, cancel=self._cancel)))
 
     def disconnect_server(self):
@@ -518,9 +557,10 @@ class GdbPanel(ToolPanel):
             return
         session, self.session = self.session, None
         if session:
+            self.watch.reset_values()
             self.start_task(lambda: (session.close(), dict(connected=False))[1])
 
-    def perform(self, operation):
+    def perform(self, operation, parameters=None):
         if self._busy or self._closed:
             return
         session = self.session
@@ -528,10 +568,14 @@ class GdbPanel(ToolPanel):
             self.output.setPlainText('先连接 GDB Server')
             return
         values = super().settings()
-        self.last_result = None
-        params = {'breakpoint_add': dict(location=values['location']), 'breakpoint_remove': dict(number=values['number']),
-                  'evaluate': dict(expression=values['expression']), 'memory': dict(address=values['address'], size=values['size']),
-                  'fault': dict(core=values['core'])}.get(operation, {})
+        is_watch = operation in ('watch_read', 'watch_write')
+        if not is_watch:
+            self.last_result = None
+        params = parameters if parameters is not None else {
+            'breakpoint_add': dict(location=values['location']), 'breakpoint_remove': dict(number=values['number']),
+            'evaluate': dict(expression=values['expression']), 'memory': dict(address=values['address'], size=values['size']),
+            'fault': dict(core=values['core']),
+        }.get(operation, {})
         if self.shared_link is not None:
             if not session.status().get('connected'):
                 self.refresh_shared()
@@ -539,11 +583,20 @@ class GdbPanel(ToolPanel):
             if operation == 'breakpoint_remove' and not values['number'].strip():
                 self.output.appendPlainText('请先输入共享目标上的断点编号')
                 return
-            self.start_task(lambda: session.call('gdb_operation', operation=operation, parameters=params))
+            action = lambda: session.call('gdb_operation', operation=operation, parameters=params)
         else:
-            self.start_task(lambda: session.operation(operation, params))
+            action = lambda: session.operation(operation, params)
+        if is_watch:
+            self._watch_operation = operation
+        self.start_task(action)
 
     def on_result(self, result, error):
+        if self._watch_operation is not None:
+            operation, self._watch_operation = self._watch_operation, None
+            self.watch.finished(operation, result, error)
+            return
+        if error and self.watch.isVisible():
+            self.watch.feedback.setText(error)
         if self.shared_link is None and not error and isinstance(result, dict) and 'resource' in result:
             self.session = result['resource']
             result = self.session.status()
@@ -551,6 +604,7 @@ class GdbPanel(ToolPanel):
 
     def shutdown(self):
         super().shutdown()
+        self.watch.timer.stop()
         if self.shared_link is not None:
             self._release_shared()
         elif self.session is not None:

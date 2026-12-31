@@ -1,6 +1,6 @@
 # aibox
 
-> YYYLLL嵌入式 · V4.9.0 · Python + PySide6 · Windows / Linux
+> YYYLLL嵌入式 · 源码 V5.0.0 · Python + PySide6 · Windows / Linux
 
 aibox 汇集串口、蓝牙、网络、固件烧录、协议分析、开发板终端和工程计算。通过图形界面手动操作，或让有本机命令执行权限的 AI 使用 `aibox-cli`。无需模型 API。
 
@@ -33,9 +33,15 @@ aibox-cli session guide task
 
 ## 常用入口
 
+### 5.0.0 · Watch 变量读写
+
+打开「AI 工作台 → STM32 → 现场调试 → Watch 变量」。选择与板上固件匹配的 ELF / AXF，连接已启动的 GDB Server，暂停后按名称读取变量。支持设置整数、布尔和常见浮点变量，写入前检查范围，写入后回读。整数和布尔变量可快捷写 0 或 1，当前值为 0 或 1 时可取反。CLI 可在同一会话中操作。详见[功能说明](docs/功能说明.md#watch-变量)。
+
 ### 4.9.0 · 更新检查与性能优化
 
 在左下角「关于 → 检查更新」或运行 `aibox-cli update check`，查看公开正式版、发布时间、说明和下载入口。只在手动检查时查询更新，不自动下载或安装。优化串口终端、BLE、协议录制与时间线的空闲轮询，保留后台收发和终端滚动历史。详见[使用指南](docs/AI使用指南.md)。
+
+从 5.0 起，更新查询失败时仍可点「前往 GitHub 下载页」。GitHub 返回限流等待时间或额度重置时间时，界面会显示相应提示。
 
 ### 4.8.0 · 通信协议分析
 
@@ -116,6 +122,7 @@ python -m aibox simulate run uart.json --task examples/simulator/check-at.json
 | 对照两路串口收发 | 串口 → 双串口同屏 | A/B 可独立收发，也可只读共享主串口，两栏使用同一计时起点。 |
 | 定位外部 IDE 输出的固件 | AI 工作台 → STM32 → 外部产物跟踪 | 选择 Keil/CubeIDE 输出目录，查看稳定产物的更新时间、大小和 SHA256，将所选文件带入烧录或 ELF 调试。 |
 | 像 MobaXterm 一样操作开发板终端 | AI 工作台 → Linux → 串口终端 | 登录 Linux，使用 Tab、方向键、Ctrl+C、vi/top |
+| 暂停后查看变量、写 0 或写 1 | AI 工作台 → STM32 → 现场调试 → Watch 变量 | 加载带调试符号的 AXF，修改 buf[3]，再核对回读值 |
 | 通过网络管理 Linux 开发板 | AI 工作台 → Linux | SSH 登录、传程序、运行命令、跟随日志和采集系统信息 |
 | 看温度、电压等数值怎样变化 | 串口 → 数据曲线 | 从 `temp=25.3` 提取温度并画曲线 |
 | 连 BLE 传感器或无线模块 | 工具中心 → 设备与协议 → 蓝牙 BLE | 扫描、查看特征、读写数据、订阅通知 |
@@ -175,8 +182,8 @@ Windows / Linux 分别原生构建，输出目录 `dist/aibox/`，其中包含 G
 ```powershell
 python -m tools.check_bundle dist/aibox --output package-check.json
 python -m tools.package_bundle dist/aibox --output artifacts
-python -m tools.build_installer artifacts/aibox-4.9.0-Windows.zip --output artifacts
-python -m tools.check_installer artifacts/aibox-Setup-4.9.0-Windows-x64.exe --output artifacts/installer-check.json
+python -m tools.build_installer artifacts/aibox-5.0.0-Windows.zip --output artifacts
+python -m tools.check_installer artifacts/aibox-Setup-5.0.0-Windows-x64.exe --output artifacts/installer-check.json
 ```
 
 最后一条命令在临时目录验证安装、覆盖安装、成品运行、卸载和数据保留，跳过快捷方式、注册表登记与 PATH 写入。构建工具与编译环境不随安装包分发。

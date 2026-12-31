@@ -107,7 +107,7 @@ def test_manual_request_is_anonymous_and_does_not_follow_redirects(monkeypatch):
     assert request.get_header('Accept') == 'application/vnd.github+json'
 
 
-@pytest.mark.parametrize('status,code', [(404, None), (403, 'limited'), (429, 'limited'),
+@pytest.mark.parametrize('status,code', [(404, None), (403, 'forbidden'), (429, 'limited'),
                                          (503, 'http'), (302, 'http')])
 def test_http_errors_are_distinct_from_up_to_date(monkeypatch, status, code):
     error = HTTPError(updates.API, status, 'message', {}, BytesIO(b'private message'))
@@ -121,6 +121,29 @@ def test_http_errors_are_distinct_from_up_to_date(monkeypatch, status, code):
         assert result['status'] == 'unpublished'
         assert result['latest'] is None and not result['update_available'] and not result['downloads']
     assert len(calls) == 1 and error.closed
+
+
+@pytest.mark.parametrize('status,headers,details,fragment', [
+    (403, {'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1798761600'},
+     {'rate_limit_reset': 1798761600}, '2027-01-01 00:00:00 UTC'),
+    (429, {'retry-after': '120'}, {'retry_after': 120}, '120 秒'),
+    (403, {'retry-after': '60'}, {'retry_after': 60}, '60 秒'),
+    (429, {'retry-after': 'private content'}, {}, '触发限流'),
+])
+def test_rate_limit_metadata_reaches_cli_without_retry(monkeypatch, capsys, status, headers, details, fragment):
+    calls = mock_response(monkeypatch, HTTPError(updates.API, status, 'message', headers, BytesIO(b'raw error')))
+
+    def runner(command, **kwargs):
+        updates.worker(command[-1])
+        return {'status': 'passed'}
+
+    monkeypatch.setattr(updates, 'run_process', runner)
+    assert main(['update', 'check']) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result['code'] == 'limited' and result['release_url'] == updates.RELEASES
+    assert fragment in result['message'] and 'raw error' not in result['message']
+    assert {key: result[key] for key in ('retry_after', 'rate_limit_reset') if key in result} == details
+    assert len(calls) == 1
 
 
 @pytest.mark.parametrize('payload,code', [(b'{', 'invalid'), (b'[]', 'invalid'), (b'null', 'invalid'),
@@ -211,7 +234,9 @@ def test_about_is_offline_until_clicked_and_displays_plain_text(qtbot, monkeypat
         qtbot.waitUntil(lambda: not panel.active)
         assert expected in panel.status.text()
     assert len(calls) == 4 and len(opened) == 1
-    assert not panel.notes.isVisible() and not panel.open_page.isVisible()
+    assert not panel.notes.isVisible() and panel.open_page.isVisible()
+    panel.open_page.click()
+    assert opened[-1] == updates.RELEASES
     dialog.close()
 
 

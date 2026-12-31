@@ -30,7 +30,10 @@ def validate_development_settings(settings):
         raise ValueError('stm32 配置包含未知页')
     for section, values in settings.items():
         strings = set(string_fields[section].split())
-        if not isinstance(values, dict) or set(values) - strings - set(integer_fields[section]) - boolean_fields[section]:
+        fields = strings | set(integer_fields[section]) | boolean_fields[section]
+        if section == 'gdb':
+            fields.add('watch_expressions')
+        if not isinstance(values, dict) or set(values) - fields:
             raise ValueError('stm32.' + section + ' 包含未知字段')
         for key, value in values.items():
             if key in strings and (not isinstance(value, str) or len(value) > 65536):
@@ -39,6 +42,12 @@ def validate_development_settings(settings):
                 raise ValueError('stm32.' + section + '.' + key + ' 数值超出范围')
             if key in boolean_fields[section] and type(value) is not bool:
                 raise ValueError('stm32.' + section + '.' + key + ' 须为布尔值')
+            if key == 'watch_expressions':
+                from aibox.core.gdb_bridge import WATCH_LIMIT, watch_expression
+                if not isinstance(value, list) or len(value) > WATCH_LIMIT:
+                    raise ValueError(f'stm32.gdb.watch_expressions 须为最多 {WATCH_LIMIT} 项的列表')
+                for expression in value:
+                    watch_expression(expression)
     if settings.get('build', {}).get('backend', 'cmake') not in ('cmake', 'make', 'ninja', 'platformio', 'cubeide', 'keil'):
         raise ValueError('未知构建系统')
 

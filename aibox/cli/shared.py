@@ -125,7 +125,7 @@ class SharedConnection:
                 with self._lock:
                     if self._state['connected'] and not self._closed:
                         self._revision += 1
-                        for key in ('terminal_open', 'target_state', 'elf_source_changed', 'stop_reason'):
+                        for key in ('terminal_open', 'target_state', 'elf_source_changed', 'stop_reason', 'stop_id'):
                             if key in state:
                                 self._state[key] = state[key]
         return result
